@@ -1,0 +1,17 @@
+{
+  "name": "quest-ai-lab-stand",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Console laboratory stand for comparing quest-generation Game AI architectures.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "simulate": "node dist/src/index.js",
+    "start": "node dist/src/index.js",
+    "test": "npm run build && node --test dist/tests/metrics.test.js dist/tests/simulation.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.6.3"
+  }
+}

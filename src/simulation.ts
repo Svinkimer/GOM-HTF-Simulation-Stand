@@ -1,0 +1,113 @@
+import { attachMetrics } from "./metrics.js";
+import { createAiPlugin, normalizePluginId } from "./plugins.js";
+import { createScenario, replenishDynamicTasks } from "./scenario.js";
+import type { AiPluginId, SimulationOptions, SimulationProgress, SimulationResult, SimulationRunHooks, WorldEvent } from "./types.js";
+import { advanceWorldTick, applyAction, snapshotWorld } from "./world.js";
+
+export function runSimulation(options: SimulationOptions, hooks: SimulationRunHooks = {}): SimulationResult {
+  const pluginId = normalizePluginId(options.ai) as AiPluginId;
+  const { config, world } = createScenario({
+    iterations: Math.max(0, options.iterations),
+    agentCount: Math.max(1, options.agents),
+    locationCount: Math.max(3, options.locations),
+    seed: options.seed,
+  });
+  const plugin = createAiPlugin(pluginId);
+  plugin.initialize(world, config);
+  plugin.hydrateWorld(world);
+  for (const agent of Object.values(world.agents)) {
+    plugin.hydrateAgent(agent, world);
+  }
+
+  const actionResults = [];
+  const agentIds = Object.keys(world.agents).sort();
+  let actionsApplied = 0;
+  let lastEvent: WorldEvent | undefined;
+  emitProgress(hooks, {
+    phase: "start",
+    tick: 0,
+    totalTicks: config.iterations,
+    actionsApplied,
+    plansBuilt: 0,
+    worldEvents: world.events.length,
+  });
+
+  for (let tick = 0; tick < config.iterations; tick += 1) {
+    world.tick = tick;
+    for (const event of advanceWorldTick(world)) {
+      lastEvent = event;
+      plugin.onWorldEvent(event, world);
+    }
+    for (const event of replenishDynamicTasks(world)) {
+      lastEvent = event;
+      plugin.onWorldEvent(event, world);
+    }
+
+    for (const agentId of agentIds) {
+      const action = plugin.selectAction(agentId, snapshotWorld(world), { tick, scenario: config });
+      if (!action) continue;
+      const result = applyAction(action, world);
+      actionsApplied += 1;
+      actionResults.push(result);
+      plugin.onActionResult(result, world);
+      for (const event of result.events) {
+        lastEvent = event;
+        plugin.onWorldEvent(event, world);
+      }
+      emitProgress(hooks, {
+        phase: "action",
+        tick,
+        totalTicks: config.iterations,
+        agentId,
+        action,
+        lastEvent,
+        actionsApplied,
+        plansBuilt: plugin.getPlanCount(),
+        worldEvents: world.events.length,
+      });
+    }
+
+    emitProgress(hooks, {
+      phase: "tick",
+      tick,
+      totalTicks: config.iterations,
+      lastEvent,
+      actionsApplied,
+      plansBuilt: plugin.getPlanCount(),
+      worldEvents: world.events.length,
+    });
+  }
+
+  const result = attachMetrics({
+    config,
+    pluginId,
+    architecture: plugin.architecture,
+    world,
+    diagnostics: plugin.getDiagnostics(),
+    actionResults,
+  });
+  emitProgress(hooks, {
+    phase: "done",
+    tick: config.iterations,
+    totalTicks: config.iterations,
+    lastEvent,
+    actionsApplied,
+    plansBuilt: result.diagnostics.plansBuilt,
+    worldEvents: world.events.length,
+  });
+  return result;
+}
+
+export function defaultSimulationOptions(): SimulationOptions {
+  return {
+    ai: "goap",
+    iterations: 250,
+    agents: 40,
+    locations: 12,
+    seed: "nir-semester-2",
+  };
+}
+
+function emitProgress(hooks: SimulationRunHooks, progress: SimulationProgress): void {
+  hooks.onProgress?.(progress);
+}

@@ -1,0 +1,664 @@
+import { performance } from "node:perf_hooks";
+import type {
+  ActionResult,
+  Agent,
+  AgentId,
+  AiArchitecture,
+  AiPlan,
+  AiPlugin,
+  AiPluginId,
+  Item,
+  PlanningContext,
+  PluginConstants,
+  PluginDiagnostics,
+  PluginInitResult,
+  SimAction,
+  SimTask,
+  WorldEffect,
+  WorldFact,
+  WorldSnapshot,
+  WorldState,
+} from "./types.js";
+import {
+  canApplyAction,
+  candidateTasksForAgent,
+  findItemForTask,
+  getAgent,
+  literalForAction,
+  shortestPath,
+  taskIsAvailable,
+  taskRequiresItem,
+} from "./world.js";
+
+interface PluginRegistration {
+  id: AiPluginId;
+  architecture: AiArchitecture;
+  implemented: boolean;
+  description: string;
+  create?: () => AiPlugin;
+}
+
+const defaultConstants: PluginConstants = {
+  actionWeights: {
+    move: 1,
+    collect: 1.4,
+    complete: 1,
+    coordinate: 2,
+    reserve: 0.8,
+    social: 1.8,
+    work: 2.2,
+    trade: 1.6,
+    wait: 0.2,
+  },
+  searchLimit: 5,
+  semanticRiskThreshold: 0.5,
+};
+
+export const pluginRegistry: Record<AiPluginId, PluginRegistration> = {
+  goap: {
+    id: "goap",
+    architecture: "GOAP",
+    implemented: true,
+    description: "Goal-Oriented Action Planning over shared world actions.",
+    create: () => new GoapPlugin(),
+  },
+  htn: {
+    id: "htn",
+    architecture: "HTN",
+    implemented: true,
+    description: "Classic single-agent Hierarchical Task Network baseline.",
+    create: () => new HtnPlugin(),
+  },
+  ghtn: {
+    id: "ghtn",
+    architecture: "GHTN",
+    implemented: true,
+    description: "Goal-oriented HTN with role-aware methods and defaults.",
+    create: () => new GhtnPlugin(),
+  },
+  "ma-htn": {
+    id: "ma-htn",
+    architecture: "MA_HTN",
+    implemented: true,
+    description: "Multi-agent HTN with coordination and conflict resolution.",
+    create: () => new MaHtnPlugin(),
+  },
+  "gom-htf": {
+    id: "gom-htf",
+    architecture: "GOM_HTF",
+    implemented: false,
+    description: "Placeholder for the future Goal-Oriented Multiagent Hierarchical Task Forest.",
+  },
+};
+
+export function normalizePluginId(value: string): AiPluginId {
+  const normalized = value.trim().toLowerCase().replaceAll("_", "-");
+  if (normalized === "mahtn") return "ma-htn";
+  if (normalized === "gomhtf") return "gom-htf";
+  if (isPluginId(normalized)) return normalized;
+  throw new Error(`Unknown AI plugin: ${value}`);
+}
+
+export function createAiPlugin(id: AiPluginId): AiPlugin {
+  const registration = pluginRegistry[id];
+  if (!registration.implemented || !registration.create) {
+    throw new Error(`${id} is registered as a future integration point, but is not implemented yet.`);
+  }
+  return registration.create();
+}
+
+export function listAiPlugins(): PluginRegistration[] {
+  return Object.values(pluginRegistry);
+}
+
+abstract class BasePlugin implements AiPlugin {
+  abstract readonly id: AiPluginId;
+  abstract readonly architecture: AiArchitecture;
+  readonly constants: PluginConstants = defaultConstants;
+
+  protected planCache = new Map<AgentId, AiPlan>();
+  protected diagnostics: PluginDiagnostics;
+
+  constructor() {
+    this.diagnostics = this.createDiagnostics();
+  }
+
+  initialize(world: WorldState): PluginInitResult {
+    this.planCache.clear();
+    this.diagnostics = this.createDiagnostics();
+    for (const agent of Object.values(world.agents)) {
+      agent.pluginData[this.id] = { initialized: true };
+    }
+    return {
+      initializedAgents: Object.keys(world.agents).length,
+      notes: [`${this.id} initialized`],
+    };
+  }
+
+  hydrateWorld(world: WorldState): WorldState {
+    world.pluginData.activePlugin = this.id;
+    return world;
+  }
+
+  hydrateAgent(agent: Agent): Agent {
+    agent.pluginData[this.id] = { hydrated: true };
+    return agent;
+  }
+
+  abstract buildPlan(agentId: AgentId, world: WorldSnapshot, context: PlanningContext): AiPlan;
+
+  selectAction(agentId: AgentId, world: WorldSnapshot, context: PlanningContext): SimAction | null {
+    const start = performance.now();
+    const mutableWorld = world as WorldState;
+    let plan = this.planCache.get(agentId);
+    if (!plan || plan.actions.length === 0 || !this.isPlanStillUsable(plan, mutableWorld)) {
+      const built = this.buildPlan(agentId, world, context);
+      this.diagnostics.plansBuilt += 1;
+      this.diagnostics.plans.push(structuredClone(built));
+      plan = structuredClone(built);
+      this.planCache.set(agentId, plan);
+    }
+
+    const action = plan.actions.shift() ?? null;
+    if (action) {
+      this.diagnostics.actionsSelected += 1;
+    }
+    this.diagnostics.reactionTimesMs.push(performance.now() - start);
+    return action;
+  }
+
+  onActionResult(result: ActionResult): void {
+    if (!result.success) {
+      this.diagnostics.failedActions += 1;
+      this.planCache.delete(result.action.agentId);
+    }
+  }
+
+  onWorldEvent(event: { type: string }): void {
+    if (event.type === "resource_shifted") {
+      this.planCache.clear();
+    }
+    if (event.type === "conflict_detected") {
+      this.diagnostics.conflictsDetected += 1;
+    }
+    if (event.type === "conflict_resolved") {
+      this.diagnostics.conflictsResolved += 1;
+    }
+  }
+
+  getDiagnostics(): PluginDiagnostics {
+    return structuredClone(this.diagnostics);
+  }
+
+  getPlanCount(): number {
+    return this.diagnostics.plansBuilt;
+  }
+
+  protected createPlan(agentId: AgentId, task: SimTask | undefined, actions: SimAction[], context: PlanningContext): AiPlan {
+    const involved = new Set<AgentId>([agentId]);
+    const expected = new Map<string, WorldFact>();
+    for (const action of actions) {
+      involved.add(action.agentId);
+      for (const targetAgentId of action.targetAgentIds) involved.add(targetAgentId);
+      for (const literal of [literalForAction(action), ...action.expectedLiterals]) {
+        expected.set(literal.key, { key: literal.key, weight: Math.max(expected.get(literal.key)?.weight ?? 0, literal.weight) });
+      }
+    }
+
+    return {
+      id: `${this.id}-plan-${context.tick}-${agentId}-${this.diagnostics.plansBuilt + 1}`,
+      agentId,
+      architecture: this.architecture,
+      goalTaskId: task?.id,
+      createdAtTick: context.tick,
+      actions,
+      taskTypes: actions.map((action) => action.taskType),
+      involvedAgentIds: [...involved],
+      semanticRisk: average(actions.map((action) => action.narrativeRisk)),
+      expectedLiterals: [...expected.values()],
+    };
+  }
+
+  protected waitPlan(agentId: AgentId, context: PlanningContext): AiPlan {
+    const action = makeAction({
+      pluginId: this.id,
+      agentId,
+      tick: context.tick,
+      index: 0,
+      name: "Wait for a relevant task",
+      actionType: "wait",
+      taskType: "wait",
+      cost: 0.2,
+      narrativeRisk: 0,
+      effects: [{ kind: "addFact", fact: { key: `wait:${agentId}:${context.tick}`, weight: 0.1 } }],
+    });
+    return this.createPlan(agentId, undefined, [action], context);
+  }
+
+  protected isPlanStillUsable(plan: AiPlan, world: WorldState): boolean {
+    if (plan.goalTaskId && world.tasks[plan.goalTaskId]?.status !== "open") return false;
+    const next = plan.actions[0];
+    if (!next) return false;
+    return canApplyAction(next, world).ok;
+  }
+
+  private createDiagnostics(): PluginDiagnostics {
+    return {
+      pluginId: this.id,
+      architecture: this.architecture,
+      plansBuilt: 0,
+      actionsSelected: 0,
+      failedActions: 0,
+      reactionTimesMs: [],
+      plans: [],
+      conflictsDetected: 0,
+      conflictsResolved: 0,
+      notes: [],
+    };
+  }
+}
+
+class GoapPlugin extends BasePlugin {
+  readonly id = "goap" as const;
+  readonly architecture = "GOAP" as const;
+
+  buildPlan(agentId: AgentId, worldSnapshot: WorldSnapshot, context: PlanningContext): AiPlan {
+    const world = worldSnapshot as WorldState;
+    const agent = getAgent(world, agentId);
+    const tasks = candidateTasksForAgent(agent, world).slice(0, this.constants.searchLimit);
+    if (tasks.length === 0) return this.waitPlan(agentId, context);
+
+    const candidates = tasks.map((task) => buildTaskPlan(this.id, this.architecture, agent, task, world, context, {
+      style: "goap",
+      includeCoordination: false,
+      preferRoleSafety: false,
+      includeReportStep: false,
+    }));
+    candidates.sort((a, b) => planCost(a) - planCost(b) || b.semanticRisk - a.semanticRisk);
+    return candidates[0]!;
+  }
+}
+
+class HtnPlugin extends BasePlugin {
+  readonly id = "htn" as const;
+  readonly architecture = "HTN" as const;
+
+  buildPlan(agentId: AgentId, worldSnapshot: WorldSnapshot, context: PlanningContext): AiPlan {
+    const world = worldSnapshot as WorldState;
+    const agent = getAgent(world, agentId);
+    const task = agent.activeTasks.map((taskId) => world.tasks[taskId]).find((candidate) => candidate && taskIsAvailable(candidate, world, agent.id));
+    if (!task) return this.waitPlan(agentId, context);
+    return buildTaskPlan(this.id, this.architecture, agent, task, world, context, {
+      style: "htn",
+      includeCoordination: false,
+      preferRoleSafety: true,
+      includeReportStep: true,
+    });
+  }
+}
+
+class GhtnPlugin extends BasePlugin {
+  readonly id = "ghtn" as const;
+  readonly architecture = "GHTN" as const;
+
+  buildPlan(agentId: AgentId, worldSnapshot: WorldSnapshot, context: PlanningContext): AiPlan {
+    const world = worldSnapshot as WorldState;
+    const agent = getAgent(world, agentId);
+    const tasks = candidateTasksForAgent(agent, world);
+    if (tasks.length === 0) return this.waitPlan(agentId, context);
+    const scored = tasks
+      .map((task) => ({ task, score: task.priority + roleScore(agent, task) + urgencyScore(task, context.tick) }))
+      .sort((a, b) => b.score - a.score);
+    return buildTaskPlan(this.id, this.architecture, agent, scored[0]!.task, world, context, {
+      style: "ghtn",
+      includeCoordination: false,
+      preferRoleSafety: true,
+      includeReportStep: false,
+    });
+  }
+}
+
+class MaHtnPlugin extends BasePlugin {
+  readonly id = "ma-htn" as const;
+  readonly architecture = "MA_HTN" as const;
+
+  buildPlan(agentId: AgentId, worldSnapshot: WorldSnapshot, context: PlanningContext): AiPlan {
+    const world = worldSnapshot as WorldState;
+    const agent = getAgent(world, agentId);
+    const tasks = candidateTasksForAgent(agent, world);
+    if (tasks.length === 0) return this.waitPlan(agentId, context);
+    const groupTask = tasks.find((task) => task.assignedAgentIds.length > 1 || task.taskKind === "assignment");
+    const task = groupTask ?? tasks[0]!;
+    return buildTaskPlan(this.id, this.architecture, agent, task, world, context, {
+      style: "ma-htn",
+      includeCoordination: true,
+      preferRoleSafety: true,
+      includeReportStep: false,
+    });
+  }
+}
+
+type PlanStyle = "goap" | "htn" | "ghtn" | "ma-htn";
+
+function buildTaskPlan(
+  pluginId: AiPluginId,
+  architecture: AiArchitecture,
+  agent: Agent,
+  task: SimTask,
+  world: WorldState,
+  context: PlanningContext,
+  options: {
+    style: PlanStyle;
+    includeCoordination: boolean;
+    preferRoleSafety: boolean;
+    includeReportStep: boolean;
+  },
+): AiPlan {
+  const actions: SimAction[] = [];
+  let index = 0;
+  let virtualLocation = agent.locationId;
+  const targetItem = findItemForTask(task, world);
+  const roleMismatch = task.roleId ? !agent.roles.some((role) => role.id === task.roleId) : false;
+  const baseRisk = roleMismatch && !options.preferRoleSafety ? 0.55 : roleMismatch ? 0.25 : 0.05;
+  const baseInvolvedIds = task.assignedAgentIds.length > 0 ? task.assignedAgentIds : [agent.id];
+  const involvedIds = options.includeCoordination ? coordinatedInvolvedAgents(agent, task, world, baseInvolvedIds) : baseInvolvedIds;
+
+  if (options.includeCoordination && involvedIds.length > 1) {
+    const conflictKey = targetItem ? `${targetItem.id}:${task.id}` : task.id;
+    actions.push(makeAction({
+      pluginId,
+      agentId: agent.id,
+      tick: context.tick,
+      index: index++,
+      name: `Coordinate ${task.name}`,
+      actionType: "coordinate",
+      taskId: task.id,
+      taskType: "coordinate",
+      targetAgentIds: involvedIds.filter((id) => id !== agent.id),
+      semanticTags: ["social", "coordination", ...task.semanticTags],
+      cost: 2.2,
+      narrativeRisk: 0.05,
+      effects: [
+        { kind: "addFact", fact: { key: `coordination:${task.id}`, weight: 1.4 } },
+        { kind: "resolveConflict", key: conflictKey },
+      ],
+    }));
+  }
+
+  if (targetItem && options.includeCoordination && taskRequiresItem(task)) {
+    actions.push(makeAction({
+      pluginId,
+      agentId: agent.id,
+      tick: context.tick,
+      index: index++,
+      name: `Reserve ${targetItem.name}`,
+      actionType: "reserve",
+      taskId: task.id,
+      taskType: "coordinate",
+      targetItemId: targetItem.id,
+      semanticTags: ["reservation", ...task.semanticTags],
+      cost: 0.8,
+      narrativeRisk: 0.03,
+      preconditions: [{ kind: "itemAvailable", itemId: targetItem.id }],
+      effects: [
+        { kind: "reserveItem", itemId: targetItem.id },
+        { kind: "addFact", fact: { key: `reserved:${targetItem.id}:for:${task.id}`, weight: 0.8 } },
+      ],
+    }));
+  }
+
+  if (options.style === "htn" || options.style === "ghtn") {
+    actions.push(makeAction({
+      pluginId,
+      agentId: agent.id,
+      tick: context.tick,
+      index: index++,
+      name: `Prepare method for ${task.taskType}`,
+      actionType: options.style === "ghtn" ? "social" : "work",
+      taskId: task.id,
+      taskType: task.taskType,
+      semanticTags: ["method", ...task.semanticTags],
+      cost: options.style === "ghtn" ? 1.2 : 1.8,
+      narrativeRisk: baseRisk,
+      effects: [{ kind: "addFact", fact: { key: `prepared:${task.id}:${pluginId}`, weight: 0.7 } }],
+    }));
+  }
+
+  if (targetItem && taskRequiresItem(task) && !agent.inventory.includes(targetItem.id)) {
+    if (targetItem.locationId) {
+      const move = makeMoveActions(pluginId, agent.id, virtualLocation, targetItem.locationId, task, world, context, index);
+      actions.push(...move.actions);
+      index = move.nextIndex;
+      virtualLocation = targetItem.locationId;
+    }
+    const riskyGoapTake = options.style === "goap" && (targetItem.state.reservedBy || agent.traits.includes("greedy") || roleMismatch);
+    actions.push(makeAction({
+      pluginId,
+      agentId: agent.id,
+      tick: context.tick,
+      index: index++,
+      name: riskyGoapTake ? `Opportunistically take ${targetItem.name}` : `Collect ${targetItem.name}`,
+      actionType: "collect",
+      taskId: task.id,
+      taskType: task.taskType === "collect_resource" ? "collect_resource" : targetItem.affordances[0]?.taskType ?? "collect_resource",
+      targetItemId: targetItem.id,
+      semanticTags: [...task.semanticTags, ...targetItem.tags],
+      cost: riskyGoapTake ? 0.7 : 1.4,
+      narrativeRisk: riskyGoapTake ? 0.7 : baseRisk,
+      preconditions: [
+        { kind: "agentAt", locationId: targetItem.locationId ?? virtualLocation },
+        { kind: "itemAvailable", itemId: targetItem.id },
+      ],
+      effects: [
+        { kind: "transferItemToAgent", itemId: targetItem.id },
+        { kind: "addFact", fact: { key: `item:${targetItem.id}:used-for:${task.id}`, weight: 1.1 } },
+      ],
+    }));
+  } else if (options.style === "goap" && task.taskType === "resolve_conflict" && agent.traits.includes("aggressive")) {
+    actions.push(makeAction({
+      pluginId,
+      agentId: agent.id,
+      tick: context.tick,
+      index: index++,
+      name: `Force shortcut for ${task.name}`,
+      actionType: "social",
+      taskId: task.id,
+      taskType: "resolve_conflict",
+      targetAgentIds: involvedIds.filter((id) => id !== agent.id),
+      semanticTags: ["shortcut", "risk", ...task.semanticTags],
+      cost: 0.5,
+      narrativeRisk: 0.85,
+      effects: [{ kind: "addFact", fact: { key: `shortcut:${task.id}`, weight: 1.5 } }],
+    }));
+  }
+
+  if (task.targetLocationId) {
+    const move = makeMoveActions(pluginId, agent.id, virtualLocation, task.targetLocationId, task, world, context, index);
+    actions.push(...move.actions);
+    index = move.nextIndex;
+    virtualLocation = task.targetLocationId;
+  }
+
+  const completionPreconditions = [
+    { kind: "taskStatus", taskId: task.id, status: "open" } as const,
+    ...(task.targetLocationId ? [{ kind: "agentAt", locationId: task.targetLocationId } as const] : []),
+    ...(targetItem && taskRequiresItem(task) ? [{ kind: "hasItem", itemId: targetItem.id } as const] : []),
+  ];
+  actions.push(makeAction({
+    pluginId,
+    agentId: agent.id,
+    tick: context.tick,
+    index: index++,
+    name: `Complete ${task.name}`,
+    actionType: "complete",
+    taskId: task.id,
+    taskType: task.taskType,
+    targetAgentIds: involvedIds.filter((id) => id !== agent.id),
+    semanticTags: task.semanticTags,
+    cost: completionCost(options.style, task),
+    narrativeRisk: baseRisk,
+    preconditions: completionPreconditions,
+    effects: task.effects,
+  }));
+
+  if (options.includeReportStep) {
+    actions.push(makeAction({
+      pluginId,
+      agentId: agent.id,
+      tick: context.tick,
+      index: index++,
+      name: `Report completion of ${task.name}`,
+      actionType: "social",
+      taskId: task.id,
+      taskType: task.taskType,
+      semanticTags: ["report", ...task.semanticTags],
+      cost: 1,
+      narrativeRisk: 0.02,
+      preconditions: [{ kind: "taskStatus", taskId: task.id, status: "completed" }],
+      effects: [{ kind: "addFact", fact: { key: `reported:${task.id}`, weight: 0.5 } }],
+    }));
+  }
+
+  const temp = new AnonymousPlanFactory(pluginId, architecture);
+  return temp.create(agent.id, task, actions, context);
+}
+
+class AnonymousPlanFactory extends BasePlugin {
+  readonly id: AiPluginId;
+  readonly architecture: AiArchitecture;
+
+  constructor(id: AiPluginId, architecture: AiArchitecture) {
+    super();
+    this.id = id;
+    this.architecture = architecture;
+  }
+
+  buildPlan(): AiPlan {
+    throw new Error("AnonymousPlanFactory cannot build plans.");
+  }
+
+  create(agentId: AgentId, task: SimTask, actions: SimAction[], context: PlanningContext): AiPlan {
+    return this.createPlan(agentId, task, actions, context);
+  }
+}
+
+function makeMoveActions(
+  pluginId: AiPluginId,
+  agentId: AgentId,
+  from: string,
+  to: string,
+  task: SimTask,
+  world: WorldState,
+  context: PlanningContext,
+  startIndex: number,
+): { actions: SimAction[]; nextIndex: number } {
+  const path = shortestPath(world, from, to);
+  const actions: SimAction[] = [];
+  let index = startIndex;
+  let current = from;
+  for (const step of path.slice(1)) {
+    actions.push(makeAction({
+      pluginId,
+      agentId,
+      tick: context.tick,
+      index: index++,
+      name: `Move from ${current} to ${step}`,
+      actionType: "move",
+      taskId: task.id,
+      taskType: "move",
+      targetLocationId: step,
+      semanticTags: ["movement"],
+      cost: 1,
+      narrativeRisk: 0,
+      preconditions: [{ kind: "agentAt", locationId: current }],
+      effects: [{ kind: "moveAgent", to: step }],
+    }));
+    current = step;
+  }
+  return { actions, nextIndex: index };
+}
+
+function makeAction(args: {
+  pluginId: AiPluginId;
+  agentId: AgentId;
+  tick: number;
+  index: number;
+  name: string;
+  actionType: SimAction["actionType"];
+  taskType: string;
+  taskId?: string;
+  targetLocationId?: string;
+  targetItemId?: string;
+  targetAgentIds?: AgentId[];
+  semanticTags?: string[];
+  cost: number;
+  narrativeRisk: number;
+  preconditions?: SimAction["preconditions"];
+  effects: WorldEffect[];
+}): SimAction {
+  const expectedLiterals = args.effects.flatMap((effect): WorldFact[] => {
+    if (effect.kind === "addFact") return [effect.fact];
+    if (effect.kind === "completeTask") return [{ key: `task:${effect.taskId}:completed`, weight: 1.2 }];
+    if (effect.kind === "resolveConflict") return [{ key: `conflict:${effect.key}:resolved`, weight: 1.6 }];
+    return [];
+  });
+  return {
+    id: `${args.pluginId}-${args.tick}-${args.agentId}-${args.index}`,
+    agentId: args.agentId,
+    name: args.name,
+    actionType: args.actionType,
+    taskId: args.taskId,
+    targetLocationId: args.targetLocationId,
+    targetItemId: args.targetItemId,
+    targetAgentIds: args.targetAgentIds ?? [],
+    taskType: args.taskType,
+    semanticTags: args.semanticTags ?? [],
+    preconditions: args.preconditions ?? [],
+    effects: args.effects,
+    cost: args.cost,
+    narrativeRisk: args.narrativeRisk,
+    expectedLiterals,
+  };
+}
+
+function isPluginId(value: string): value is AiPluginId {
+  return value === "goap" || value === "htn" || value === "ghtn" || value === "ma-htn" || value === "gom-htf";
+}
+
+function roleScore(agent: Agent, task: SimTask): number {
+  if (!task.roleId) return 0;
+  return agent.roles.some((role) => role.id === task.roleId) ? 3 : -2;
+}
+
+function urgencyScore(task: SimTask, tick: number): number {
+  if (!task.deadlineTick) return 0;
+  return Math.max(0, 5 - Math.floor((task.deadlineTick - tick) / 10));
+}
+
+function completionCost(style: PlanStyle, task: SimTask): number {
+  if (style === "goap") return task.priority >= 8 ? 0.8 : 1;
+  if (style === "ma-htn") return 1.8;
+  if (style === "ghtn") return 1.2;
+  return 1.5;
+}
+
+function planCost(plan: AiPlan): number {
+  return plan.actions.reduce((sum, action) => sum + action.cost, 0);
+}
+
+function coordinatedInvolvedAgents(agent: Agent, task: SimTask, world: WorldState, baseInvolvedIds: AgentId[]): AgentId[] {
+  if (baseInvolvedIds.length > 1) return baseInvolvedIds;
+  if (!["help_ally", "organization_assignment", "protect_witness", "resolve_conflict"].includes(task.taskType)) return baseInvolvedIds;
+
+  const organizationIds = new Set(agent.organizationMemberships.map((membership) => membership.organizationId));
+  const teammate = Object.values(world.agents)
+    .filter((candidate) => candidate.id !== agent.id)
+    .filter((candidate) => candidate.organizationMemberships.some((membership) => organizationIds.has(membership.organizationId)))
+    .sort((a, b) => (agent.relations[b.id]?.trust ?? 0) - (agent.relations[a.id]?.trust ?? 0) || a.id.localeCompare(b.id))[0];
+  return teammate ? [agent.id, teammate.id] : baseInvolvedIds;
+}
+
+function average(values: readonly number[]): number {
+  if (values.length === 0) return 0;
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
