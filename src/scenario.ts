@@ -111,7 +111,8 @@ export function createScenario(options: ScenarioBuildOptions): ScenarioBuildResu
     organizations: {},
     facts: [{ key: "world:initialized", weight: 0.5 }],
     events: [],
-    counters: { conflictsDetected: 0, conflictsResolved: 0 },
+    branchId: "main",
+    counters: { eventsCreated: 0, conflictsDetected: 0, conflictsResolved: 0 },
     pluginData: {},
   };
 

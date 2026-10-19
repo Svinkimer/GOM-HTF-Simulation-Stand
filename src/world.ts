@@ -110,16 +110,15 @@ export function applyAction(action: SimAction, world: WorldState): ActionResult 
     return { tick: world.tick, action, success: false, reason: validation.reason, events: [failed] };
   }
 
-  const events: WorldEvent[] = [];
+  const applied = makeEvent(world, "action_applied", action.name, action.agentId, action.id, action.taskId, {
+    actionType: action.actionType,
+    taskType: action.taskType,
+  });
+  const events = [applied];
   for (const effect of action.effects) {
     const event = applyEffect(effect, world, action.agentId, action.id, action.taskId);
     if (event) events.push(event);
   }
-  const event = makeEvent(world, "action_applied", action.name, action.agentId, action.id, action.taskId, {
-    actionType: action.actionType,
-    taskType: action.taskType,
-  });
-  events.unshift(event);
   world.events.push(...events);
   return { tick: world.tick, action, success: true, events };
 }
@@ -272,7 +271,8 @@ export function makeEvent(
   payload: Record<string, unknown> = {},
 ): WorldEvent {
   return {
-    id: `event-${world.tick}-${world.events.length + 1}`,
+    branchId: world.branchId,
+    id: `event-${world.tick}-${++world.counters.eventsCreated}`,
     tick: world.tick,
     type,
     message,

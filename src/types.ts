@@ -272,6 +272,7 @@ export interface ScenarioConfig {
 }
 
 export interface WorldState {
+  branchId: string;
   tick: number;
   agents: Record<AgentId, Agent>;
   locations: Record<LocationId, Location>;
@@ -281,6 +282,7 @@ export interface WorldState {
   facts: WorldFact[];
   events: WorldEvent[];
   counters: {
+    eventsCreated: number;
     conflictsDetected: number;
     conflictsResolved: number;
   };
@@ -290,6 +292,7 @@ export interface WorldState {
 export type WorldSnapshot = Readonly<WorldState>;
 
 export interface WorldEvent {
+  branchId: string;
   id: string;
   tick: number;
   type: string;
