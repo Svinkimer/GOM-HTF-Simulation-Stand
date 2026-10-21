@@ -2,7 +2,7 @@ import { attachMetrics } from "./metrics.js";
 import { createAiPlugin, normalizePluginId } from "./plugins.js";
 import { createScenario, replenishDynamicTasks } from "./scenario.js";
 import type { AiPluginId, SimulationOptions, SimulationProgress, SimulationResult, SimulationRunHooks, WorldEvent } from "./types.js";
-import { advanceWorldTick, applyAction, snapshotWorld } from "./world.js";
+import { advanceWorldTick, applyAction, makeEvent, snapshotWorld } from "./world.js";
 
 export function runSimulation(options: SimulationOptions, hooks: SimulationRunHooks = {}): SimulationResult {
   const pluginId = normalizePluginId(options.ai) as AiPluginId;
@@ -44,10 +44,20 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
     }
 
     for (const agentId of agentIds) {
-      const action = plugin.selectAction(agentId, snapshotWorld(world), { tick, scenario: config });
+      const action = plugin.selectAction(agentId, snapshotWorld(world), {
+        tick,
+        scenario: config,
+        onPlanBuilt(plan) {
+          const event = makeEvent(world, "plan_built", plan.id, plan.agentId, undefined, plan.goalTaskId);
+          event.planId = plan.id;
+          world.events.push(event);
+          lastEvent = event;
+          plugin.onWorldEvent(event, world);
+        },
+      });
       if (!action) continue;
       const result = applyAction(action, world);
-      actionsApplied += 1;
+      if (result.success) actionsApplied += 1;
       actionResults.push(result);
       plugin.onActionResult(result, world);
       for (const event of result.events) {

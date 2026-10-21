@@ -181,7 +181,13 @@ export type ActionType =
   | "complete"
   | "wait";
 
-export interface SimAction {
+export interface PlanStepRef {
+  planId?: string;
+  /** Position in the original plan, before any steps were consumed. */
+  stepIndex?: number;
+}
+
+export interface SimAction extends PlanStepRef {
   id: string;
   agentId: AgentId;
   name: string;
@@ -226,6 +232,7 @@ export interface PluginInitResult {
 export interface PlanningContext {
   tick: number;
   scenario: ScenarioConfig;
+  onPlanBuilt?: (plan: AiPlan) => void;
 }
 
 export interface PluginDiagnostics {
@@ -291,7 +298,7 @@ export interface WorldState {
 
 export type WorldSnapshot = Readonly<WorldState>;
 
-export interface WorldEvent {
+export interface WorldEvent extends PlanStepRef {
   branchId: string;
   id: string;
   tick: number;
@@ -299,11 +306,13 @@ export interface WorldEvent {
   message: string;
   agentId?: AgentId;
   actionId?: string;
+  executorId?: AgentId;
+  effectIndex?: number;
   taskId?: TaskId;
   payload: Record<string, unknown>;
 }
 
-export interface ActionResult {
+export interface ActionResult extends PlanStepRef {
   tick: number;
   action: SimAction;
   success: boolean;

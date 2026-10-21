@@ -103,24 +103,30 @@ export function canApplyAction(action: SimAction, world: WorldState): { ok: true
 }
 
 export function applyAction(action: SimAction, world: WorldState): ActionResult {
+  const step = { planId: action.planId, stepIndex: action.stepIndex };
+  const trace = { ...step, executorId: action.agentId };
+  const attempt = makeEvent(world, "action_attempted", action.name, action.agentId, action.id, action.taskId);
+  const events: WorldEvent[] = [{ ...attempt, ...trace }];
   const validation = canApplyAction(action, world);
   if (!validation.ok) {
-    const failed = makeEvent(world, "action_failed", `${action.name} failed: ${validation.reason}`, action.agentId, action.id, action.taskId);
-    world.events.push(failed);
-    return { tick: world.tick, action, success: false, reason: validation.reason, events: [failed] };
+    const failed = makeEvent(world, "action_failed", `${action.name} failed: ${validation.reason}`,
+      action.agentId, action.id, action.taskId, { reason: validation.reason });
+    events.push({ ...failed, ...trace });
+    world.events.push(...events);
+    return { ...step, tick: world.tick, action, success: false, reason: validation.reason, events };
   }
 
   const applied = makeEvent(world, "action_applied", action.name, action.agentId, action.id, action.taskId, {
     actionType: action.actionType,
     taskType: action.taskType,
   });
-  const events = [applied];
-  for (const effect of action.effects) {
+  events.push({ ...applied, ...trace });
+  for (const [effectIndex, effect] of action.effects.entries()) {
     const event = applyEffect(effect, world, action.agentId, action.id, action.taskId);
-    if (event) events.push(event);
+    if (event) events.push({ ...event, ...trace, effectIndex });
   }
   world.events.push(...events);
-  return { tick: world.tick, action, success: true, events };
+  return { ...step, tick: world.tick, action, success: true, events };
 }
 
 export function applyEffect(
@@ -161,10 +167,10 @@ export function applyEffect(
     }
     case "addFact":
       addFact(world, effect.fact);
-      return makeEvent(world, "fact_added", effect.fact.key, agentId, actionId, taskId, { weight: effect.fact.weight });
+      return makeEvent(world, "fact_added", effect.fact.key, agentId, actionId, taskId, { key: effect.fact.key, weight: effect.fact.weight });
     case "removeFact":
       world.facts = world.facts.filter((fact) => fact.key !== effect.key);
-      return makeEvent(world, "fact_removed", effect.key, agentId, actionId, taskId);
+      return makeEvent(world, "fact_removed", effect.key, agentId, actionId, taskId, { key: effect.key });
     case "adjustRelation": {
       const sourceId = effect.sourceId ?? agentId;
       if (!sourceId) return null;

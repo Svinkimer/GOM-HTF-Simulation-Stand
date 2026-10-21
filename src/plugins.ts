@@ -151,10 +151,16 @@ abstract class BasePlugin implements AiPlugin {
     const start = performance.now();
     const mutableWorld = world as WorldState;
     let plan = this.planCache.get(agentId);
+    let newPlan: AiPlan | undefined;
     if (!plan || plan.actions.length === 0 || !this.isPlanStillUsable(plan, mutableWorld)) {
       const built = this.buildPlan(agentId, world, context);
       this.diagnostics.plansBuilt += 1;
-      this.diagnostics.plans.push(structuredClone(built));
+      built.actions.forEach((action, stepIndex) => {
+        action.planId = built.id;
+        action.stepIndex = stepIndex;
+      });
+      newPlan = structuredClone(built);
+      this.diagnostics.plans.push(newPlan);
       plan = structuredClone(built);
       this.planCache.set(agentId, plan);
     }
@@ -164,6 +170,7 @@ abstract class BasePlugin implements AiPlugin {
       this.diagnostics.actionsSelected += 1;
     }
     this.diagnostics.reactionTimesMs.push(performance.now() - start);
+    if (newPlan) context.onPlanBuilt?.(newPlan);
     return action;
   }
 
