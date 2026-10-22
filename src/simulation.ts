@@ -2,7 +2,7 @@ import { attachMetrics } from "./metrics.js";
 import { createAiPlugin, normalizePluginId } from "./plugins.js";
 import { createScenario, replenishDynamicTasks } from "./scenario.js";
 import type { AiPluginId, SimulationOptions, SimulationProgress, SimulationResult, SimulationRunHooks, WorldEvent } from "./types.js";
-import { advanceWorldTick, applyAction, makeEvent, snapshotWorld } from "./world.js";
+import { advanceWorldTick, applyAction, finishWorldTick, makeEvent, snapshotWorld } from "./world.js";
 
 export function runSimulation(options: SimulationOptions, hooks: SimulationRunHooks = {}): SimulationResult {
   const pluginId = normalizePluginId(options.ai) as AiPluginId;
@@ -77,6 +77,10 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
       });
     }
 
+    for (const event of finishWorldTick(world)) {
+      lastEvent = event;
+      plugin.onWorldEvent(event, world);
+    }
     emitProgress(hooks, {
       phase: "tick",
       tick,

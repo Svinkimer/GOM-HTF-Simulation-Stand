@@ -32,6 +32,7 @@ test("computeBenchmarkMetrics calculates first-semester benchmark values", () =>
     facts: [],
     events: [],
     branchId: "main",
+    activeConflicts: {},
     counters: { eventsCreated: 0, conflictsDetected: 2, conflictsResolved: 1 },
     pluginData: {},
     tasks: {

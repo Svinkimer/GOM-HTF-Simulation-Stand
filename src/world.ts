@@ -193,10 +193,13 @@ export function applyEffect(
       delete item.state.reservedBy;
       return makeEvent(world, "item_released", effect.itemId, agentId, actionId, taskId);
     }
-    case "resolveConflict":
-      world.counters.conflictsResolved += 1;
-      addFact(world, { key: `conflict:${effect.key}:resolved`, weight: 1.6 });
-      return makeEvent(world, "conflict_resolved", effect.key, agentId, actionId, taskId);
+    case "resolveConflict": {
+      const active = world.activeConflicts[effect.key];
+      if (!active) return null;
+      const tasks = resourceDemand(world).get(effect.key) ?? [];
+      if (isContested(world, effect.key, tasks)) return null;
+      return closeConflict(world, effect.key, agentId, actionId, taskId);
+    }
   }
 }
 
@@ -312,17 +315,7 @@ export function advanceWorldTick(world: WorldState): WorldEvent[] {
     }
   }
 
-  const contested = detectContestedItems(world);
-  for (const key of contested) {
-    const memory = (world.pluginData.detectedConflictKeys as string[] | undefined) ?? [];
-    if (!memory.includes(key)) {
-      memory.push(key);
-      world.pluginData.detectedConflictKeys = memory;
-      world.counters.conflictsDetected += 1;
-      events.push(makeEvent(world, "conflict_detected", key, undefined, undefined, undefined, { key }));
-    }
-  }
-
+  events.push(...observeConflicts(world));
   world.events.push(...events);
   return events;
 }
@@ -364,18 +357,81 @@ export function literalForAction(action: SimAction): WorldFact {
   return { key: `action:${action.taskType}:${action.actionType}${task}`, weight: Math.max(0.4, 1.2 - action.narrativeRisk) };
 }
 
-function detectContestedItems(world: WorldState): string[] {
-  const byItem = new Map<ItemId, TaskId[]>();
+function resourceDemand(world: WorldState): Map<ItemId, SimTask[]> {
+  const byItem = new Map<ItemId, SimTask[]>();
   for (const task of Object.values(world.tasks)) {
-    if (task.status !== "open") continue;
-    for (const entityId of task.targetEntityIds) {
-      if (!world.items[entityId]) continue;
-      const tasks = byItem.get(entityId) ?? [];
-      tasks.push(task.id);
-      byItem.set(entityId, tasks);
-    }
+    if (!taskRequiresItem(task) || (task.status !== "open" && task.status !== "blocked")) continue;
+    // A missing target must not look like a released resource.
+    const key = task.targetEntityIds.find((id) => world.items[id] || world.activeConflicts[id])
+      ?? findItemForTask(task, world)?.id;
+    if (!key) continue;
+    const tasks = byItem.get(key) ?? [];
+    tasks.push(task);
+    byItem.set(key, tasks);
   }
-  return [...byItem.entries()].filter(([, tasks]) => tasks.length > 1).map(([itemId, tasks]) => `${itemId}:${tasks.sort().join("+")}`);
+  return byItem;
+}
+
+function isContested(world: WorldState, key: ItemId, tasks: SimTask[]): boolean {
+  if (!tasks.length) return false;
+  const item = world.items[key];
+  if (!item || (!item.locationId && !item.ownerId)) return true;
+  if (tasks.length > (item.quantity ?? 1)) return true;
+  const available: WorldPredicate = { kind: "itemAvailable", itemId: key };
+  return tasks.some((task) => {
+    const agents = task.assignedAgentIds.length ? task.assignedAgentIds : Object.keys(world.agents);
+    return !agents.some((id) => isPredicateSatisfied(available, world, id));
+  });
+}
+
+function hasFailedTask(world: WorldState, taskIds: TaskId[]): boolean {
+  return taskIds.some((id) => !world.tasks[id] || world.tasks[id].status === "failed");
+}
+
+function closeConflict(world: WorldState, key: ItemId, agentId?: AgentId, actionId?: string, taskId?: TaskId): WorldEvent {
+  const episode = world.activeConflicts[key]!;
+  const failed = episode.failed || hasFailedTask(world, episode.taskIds);
+  delete world.activeConflicts[key];
+  if (!failed) {
+    world.counters.conflictsResolved += 1;
+    addFact(world, { key: `conflict:${episode.id}:resolved`, weight: 1.6 });
+  }
+  const type = failed ? "conflict_failed" : "conflict_resolved";
+  const event = makeEvent(world, type, key, agentId, actionId, taskId, { key, taskIds: episode.taskIds });
+  return { ...event, conflictId: episode.id };
+}
+
+// Keep the same episode while demand changes but the resource remains contested.
+function observeConflicts(world: WorldState, endOfTick = false): WorldEvent[] {
+  const events: WorldEvent[] = [];
+  const demand = resourceDemand(world);
+  for (const key of new Set([...Object.keys(world.activeConflicts), ...demand.keys()])) {
+    const active = world.activeConflicts[key];
+    const tasks = demand.get(key) ?? [];
+    if (!isContested(world, key, tasks)) {
+      if (active) events.push(closeConflict(world, key));
+      continue;
+    }
+    const taskIds = tasks.map((task) => task.id).sort();
+    if (active) {
+      active.failed ||= hasFailedTask(world, active.taskIds);
+      active.taskIds = taskIds;
+      if (endOfTick) continue;
+    } else {
+      const id = `${world.branchId}:conflict-${++world.counters.conflictsDetected}`;
+      world.activeConflicts[key] = { id, taskIds, failed: false };
+    }
+    const type = active ? "conflict_persisted" : "conflict_detected";
+    const event = makeEvent(world, type, key, undefined, undefined, undefined, { key, taskIds });
+    events.push({ ...event, conflictId: world.activeConflicts[key]!.id });
+  }
+  return events;
+}
+
+export function finishWorldTick(world: WorldState): WorldEvent[] {
+  const events = observeConflicts(world, true);
+  world.events.push(...events);
+  return events;
 }
 
 function releaseTaskItems(world: WorldState, task: SimTask, agentId: AgentId): void {

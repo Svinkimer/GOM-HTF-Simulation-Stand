@@ -278,7 +278,14 @@ export interface ScenarioConfig {
   noveltyDenominator: number;
 }
 
+export interface ActiveConflict {
+  id: string;
+  taskIds: TaskId[];
+  failed: boolean;
+}
+
 export interface WorldState {
+  activeConflicts: Record<ItemId, ActiveConflict>;
   branchId: string;
   tick: number;
   agents: Record<AgentId, Agent>;
@@ -299,6 +306,7 @@ export interface WorldState {
 export type WorldSnapshot = Readonly<WorldState>;
 
 export interface WorldEvent extends PlanStepRef {
+  conflictId?: string;
   branchId: string;
   id: string;
   tick: number;
@@ -347,6 +355,7 @@ export interface SimulationRunHooks {
 }
 
 export interface SimulationResult {
+  conflicts: ConflictSummary;
   config: ScenarioConfig;
   pluginId: AiPluginId;
   architecture: AiArchitecture;
@@ -354,6 +363,14 @@ export interface SimulationResult {
   diagnostics: PluginDiagnostics;
   actionResults: ActionResult[];
   metrics: BenchmarkMetrics;
+}
+
+export interface ConflictSummary {
+  detected: number;
+  resolved: number;
+  failed: number;
+  open: number;
+  resolutionRatio: number | null;
 }
 
 export interface BenchmarkMetrics {

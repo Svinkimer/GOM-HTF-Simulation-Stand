@@ -1,4 +1,4 @@
-import type { AiPlan, BenchmarkMetrics, ScenarioConfig, SimulationResult, WorldState } from "./types.js";
+import type { AiPlan, BenchmarkMetrics, ConflictSummary, ScenarioConfig, SimulationResult, WorldEvent, WorldState } from "./types.js";
 
 export function computeBenchmarkMetrics(input: {
   config: ScenarioConfig;
@@ -34,16 +34,38 @@ export function computeBenchmarkMetrics(input: {
   };
 }
 
-export function attachMetrics(result: Omit<SimulationResult, "metrics">): SimulationResult {
+export function summarizeConflicts(events: readonly WorldEvent[]): ConflictSummary {
+  const seen = new Set<string>();
+  const open = new Map<string, unknown>();
+  let resolved = 0;
+  let failed = 0;
+  for (const { type, conflictId, payload } of events) {
+    if (!conflictId) continue;
+    if (type === "conflict_detected" && !seen.has(conflictId)) {
+      seen.add(conflictId);
+      open.set(conflictId, payload.key);
+    } else if (type === "conflict_resolved" || type === "conflict_failed") {
+      if (!open.has(conflictId) || open.get(conflictId) !== payload.key) continue;
+      open.delete(conflictId);
+      if (type === "conflict_resolved") resolved++;
+      else failed++;
+    }
+  }
+  return { detected: seen.size, resolved, failed, open: open.size, resolutionRatio: seen.size ? resolved / seen.size : null };
+}
+
+export function attachMetrics(result: Omit<SimulationResult, "metrics" | "conflicts">): SimulationResult {
+  const conflicts = summarizeConflicts(result.world.events);
   return {
     ...result,
+    conflicts,
     metrics: computeBenchmarkMetrics({
       config: result.config,
       world: result.world,
       plans: result.diagnostics.plans,
       reactionTimesMs: result.diagnostics.reactionTimesMs,
-      conflictsDetected: Math.max(result.world.counters.conflictsDetected, result.diagnostics.conflictsDetected),
-      conflictsResolved: Math.max(result.world.counters.conflictsResolved, result.diagnostics.conflictsResolved),
+      conflictsDetected: conflicts.detected,
+      conflictsResolved: conflicts.resolved,
     }),
   };
 }

@@ -371,7 +371,6 @@ function buildTaskPlan(
   const involvedIds = options.includeCoordination ? coordinatedInvolvedAgents(agent, task, world, baseInvolvedIds) : baseInvolvedIds;
 
   if (options.includeCoordination && involvedIds.length > 1) {
-    const conflictKey = targetItem ? `${targetItem.id}:${task.id}` : task.id;
     actions.push(makeAction({
       pluginId,
       agentId: agent.id,
@@ -387,7 +386,6 @@ function buildTaskPlan(
       narrativeRisk: 0.05,
       effects: [
         { kind: "addFact", fact: { key: `coordination:${task.id}`, weight: 1.4 } },
-        { kind: "resolveConflict", key: conflictKey },
       ],
     }));
   }
