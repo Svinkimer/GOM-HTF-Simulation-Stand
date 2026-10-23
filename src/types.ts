@@ -235,6 +235,16 @@ export interface PlanningContext {
   onPlanBuilt?: (plan: AiPlan) => void;
 }
 
+export type ActionSelection = {
+  agentId: AgentId;
+  tick: number;
+  planId: string;
+  actionType: ActionType | null;
+} & (
+  | { cache: "hit" }
+  | { cache: "miss"; attemptId: number; buildMs: number }
+);
+
 export interface PluginDiagnostics {
   pluginId: AiPluginId;
   architecture: AiArchitecture;
@@ -242,6 +252,8 @@ export interface PluginDiagnostics {
   actionsSelected: number;
   failedActions: number;
   reactionTimesMs: number[];
+  /** Same order as reactionTimesMs. Only cache misses invoke buildPlan. */
+  selections: ActionSelection[];
   plans: AiPlan[];
   conflictsDetected: number;
   conflictsResolved: number;

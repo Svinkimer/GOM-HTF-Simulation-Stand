@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseArgs, parseCliArgs } from "../src/cli.js";
 import { createAiPlugin, listAiPlugins, normalizePluginId } from "../src/plugins.js";
+import { createScenario } from "../src/scenario.js";
+import { applyAction } from "../src/world.js";
 import { runSimulation } from "../src/simulation.js";
 import type { AiPluginId, BenchmarkMetrics, SimulationProgress } from "../src/types.js";
 
@@ -101,6 +103,37 @@ test("simulation reports start, action, tick, and done progress events", () => {
   assert.ok(events.some((event) => event.phase === "action" && event.action));
   assert.equal(events.at(-1)?.actionsApplied, result.actionResults.length);
   assert.equal(events.at(-1)?.plansBuilt, result.diagnostics.plansBuilt);
+});
+
+test("three plan steps require one build, then waiting starts a new attempt", () => {
+  const { world, config } = createScenario({ iterations: 4, agentCount: 1, locationCount: 3, seed: "timing" });
+  const agent = Object.values(world.agents)[0]!;
+  const task = world.tasks[agent.activeTasks[0]!]!;
+  task.taskType = "move";
+  task.targetLocationId = world.locations[agent.locationId]!.neighbors[0]!.to;
+  world.tasks = { [task.id]: task };
+  const plugin = createAiPlugin("ghtn");
+  plugin.initialize(world, config);
+
+  for (world.tick = 0; world.tick < 3; world.tick++) {
+    const action = plugin.selectAction(agent.id, world, { tick: world.tick, scenario: config });
+    assert.ok(action);
+    const result = applyAction(action, world);
+    assert.ok(result.success);
+    plugin.onActionResult(result, world);
+  }
+  const { selections, reactionTimesMs, plansBuilt, plans } = plugin.getDiagnostics();
+  assert.equal(reactionTimesMs.length, 3);
+  assert.equal(plansBuilt, 1);
+  assert.deepEqual(selections.map((s) => s.cache), ["miss", "hit", "hit"]);
+  assert.ok(selections.every((s) => s.agentId === agent.id && s.planId === plans[0]!.id));
+  const builds = selections.filter((s) => s.cache === "miss");
+  assert.equal(builds.length, 1);
+  assert.ok(Number.isFinite(builds[0]!.buildMs) && builds[0]!.buildMs >= 0);
+
+  plugin.selectAction(agent.id, world, { tick: world.tick, scenario: config });
+  const wait = plugin.getDiagnostics().selections.at(-1);
+  assert.ok(wait?.cache === "miss" && wait.attemptId === 2 && wait.actionType === "wait");
 });
 
 function assertFiniteMetrics(metrics: BenchmarkMetrics): void {
