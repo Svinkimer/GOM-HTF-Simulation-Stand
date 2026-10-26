@@ -29,6 +29,21 @@ test("CLI parser accepts plugin and simulation options", () => {
   assert.equal(normalizePluginId("gomhtf"), "gom-htf");
 });
 
+test("scenario selection preserves the default sandbox and isolates static runs", () => {
+  const args = ["--ai=ghtn", "--iterations=28", "--agents=4", "--locations=5", "--seed=control"];
+  const original = runSimulation(parseArgs(args));
+  const sandbox = runSimulation(parseArgs([...args, "--scenario=sandbox"]));
+  const fixed = runSimulation(parseArgs([...args, "--scenario=static"]));
+
+  assert.deepEqual(sandbox.world, original.world);
+  assert.equal(fixed.config.id, "static");
+  for (const type of ["task_spawned", "resource_shifted"]) {
+    assert.ok(sandbox.world.events.some((event) => event.type === type));
+    assert.ok(!fixed.world.events.some((event) => event.type === type));
+  }
+  assert.throws(() => runSimulation(parseArgs([...args, "--scenario=missing"])), /Unknown scenario "missing"/);
+});
+
 test("CLI parser exposes progress-related flags separately from simulation options", () => {
   const options = parseCliArgs(["--ai=goap", "--iterations=5", "--json", "--verbose"]);
   assert.equal(options.simulation.ai, "goap");

@@ -28,6 +28,31 @@ export interface ScenarioBuildOptions {
 export interface ScenarioBuildResult {
   config: ScenarioConfig;
   world: WorldState;
+  /** Return external events before conflict detection. The world logs them. */
+  onTick?: (world: WorldState) => WorldEvent[];
+  replenishTasks?: (world: WorldState) => WorldEvent[];
+}
+
+type ScenarioFactory = (options: ScenarioBuildOptions) => ScenarioBuildResult;
+
+export const DEFAULT_SCENARIO = "sandbox";
+const factories = new Map<string, ScenarioFactory>([
+  [DEFAULT_SCENARIO, (options) => ({
+    ...createInitialWorld(options),
+    onTick: advanceSandbox,
+    replenishTasks: replenishDynamicTasks,
+  })],
+  ["static", (options) => createInitialWorld(options, "static")],
+]);
+
+export function listScenarios(): string[] {
+  return [...factories.keys()];
+}
+
+export function createScenario(options: ScenarioBuildOptions, name = DEFAULT_SCENARIO): ScenarioBuildResult {
+  const factory = factories.get(name);
+  if (!factory) throw new Error(`Unknown scenario "${name}". Available scenarios: ${listScenarios().join(", ")}`);
+  return factory(options);
 }
 
 export const DOMAIN_TASK_TYPES = [
@@ -88,12 +113,12 @@ const taskItemTags: Record<string, string> = {
   investigate_rumor: "evidence",
 };
 
-export function createScenario(options: ScenarioBuildOptions): ScenarioBuildResult {
+function createInitialWorld(options: ScenarioBuildOptions, id = "default-social-rpg-sandbox"): ScenarioBuildResult {
   const locationCount = Math.max(3, options.locationCount);
   const agentCount = Math.max(1, options.agentCount);
   const rng = new Rng(options.seed);
   const config: ScenarioConfig = {
-    id: "default-social-rpg-sandbox",
+    id,
     seed: options.seed,
     iterations: options.iterations,
     agentCount,
@@ -125,6 +150,26 @@ export function createScenario(options: ScenarioBuildOptions): ScenarioBuildResu
   createTasks(world, rng);
 
   return { config, world };
+}
+
+function advanceSandbox(world: WorldState): WorldEvent[] {
+  for (const agent of Object.values(world.agents)) {
+    agent.needs.food = Math.min(100, agent.needs.food + 0.35);
+    agent.needs.wealth = Math.min(100, agent.needs.wealth + 0.12);
+    agent.needs.duty = Math.min(100, agent.needs.duty + 0.08);
+  }
+
+  if (world.tick === 0 || world.tick % 13 !== 0) return [];
+  const items = Object.values(world.items).filter((item) => item.locationId);
+  if (!items.length) return [];
+  const item = items[world.tick % items.length]!;
+  const locationIds = Object.keys(world.locations);
+  const nextLocation = locationIds[(locationIds.indexOf(item.locationId!) + 2) % locationIds.length]!;
+  const oldLocation = world.locations[item.locationId!];
+  oldLocation.items = oldLocation.items.filter((id) => id !== item.id);
+  item.locationId = nextLocation;
+  world.locations[nextLocation]!.items.push(item.id);
+  return [makeEvent(world, "resource_shifted", `${item.id} moved to ${nextLocation}`)];
 }
 
 export function replenishDynamicTasks(world: WorldState): WorldEvent[] {

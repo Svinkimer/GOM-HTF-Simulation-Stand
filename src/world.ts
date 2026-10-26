@@ -292,30 +292,8 @@ export function makeEvent(
   };
 }
 
-export function advanceWorldTick(world: WorldState): WorldEvent[] {
-  const events: WorldEvent[] = [];
-  for (const agent of Object.values(world.agents)) {
-    agent.needs.food = clamp(agent.needs.food + 0.35, 0, 100);
-    agent.needs.wealth = clamp(agent.needs.wealth + 0.12, 0, 100);
-    agent.needs.duty = clamp(agent.needs.duty + 0.08, 0, 100);
-  }
-
-  if (world.tick > 0 && world.tick % 13 === 0) {
-    const items = Object.values(world.items).filter((item) => item.locationId);
-    if (items.length > 0) {
-      const item = items[world.tick % items.length]!;
-      const locationIds = Object.keys(world.locations);
-      const nextLocation = locationIds[(locationIds.indexOf(item.locationId!) + 2) % locationIds.length]!;
-      const oldLocation = world.locations[item.locationId!];
-      oldLocation.items = oldLocation.items.filter((id) => id !== item.id);
-      item.locationId = nextLocation;
-      world.locations[nextLocation]!.items.push(item.id);
-      const event = makeEvent(world, "resource_shifted", `${item.id} moved to ${nextLocation}`);
-      events.push(event);
-    }
-  }
-
-  events.push(...observeConflicts(world));
+export function advanceWorldTick(world: WorldState, externalEvents: readonly WorldEvent[] = []): WorldEvent[] {
+  const events = [...externalEvents, ...observeConflicts(world)];
   world.events.push(...events);
   return events;
 }

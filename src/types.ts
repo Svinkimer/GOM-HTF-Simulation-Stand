@@ -341,6 +341,7 @@ export interface ActionResult extends PlanStepRef {
 }
 
 export interface SimulationOptions {
+  scenario?: string;
   ai: AiPluginId;
   iterations: number;
   agents: number;

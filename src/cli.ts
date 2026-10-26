@@ -1,4 +1,5 @@
 import { listAiPlugins, normalizePluginId } from "./plugins.js";
+import { DEFAULT_SCENARIO, listScenarios } from "./scenario.js";
 import { defaultSimulationOptions, runSimulation } from "./simulation.js";
 import type { BenchmarkMetrics, SimulationOptions, SimulationProgress } from "./types.js";
 
@@ -50,6 +51,9 @@ export function parseCliArgs(argv: string[]): CliOptions {
     const [key, rawValue] = arg.slice(2).split("=", 2);
     const value = rawValue ?? "";
     switch (key) {
+      case "scenario":
+        options.scenario = value;
+        break;
       case "ai":
         options.ai = normalizePluginId(value);
         break;
@@ -94,6 +98,7 @@ Usage:
 
 Options:
   --ai=goap|htn|ghtn|ma-htn  AI architecture plugin
+  --scenario=NAME            ${listScenarios().join(" | ")} (default: ${DEFAULT_SCENARIO})
   --iterations=N             Simulation ticks
   --agents=N                 Number of NPC agents
   --locations=N              Number of world graph locations
@@ -115,6 +120,7 @@ function printPluginList(): void {
 function printHumanResult(pluginId: string, options: SimulationOptions, metrics: BenchmarkMetrics): void {
   console.log(`Quest AI Lab Stand`);
   console.log(`AI plugin: ${pluginId}`);
+  if (options.scenario) console.log(`Scenario: ${options.scenario}`);
   console.log(`Iterations: ${options.iterations}, agents: ${options.agents}, locations: ${options.locations}, seed: ${options.seed}`);
   console.log("");
   console.log("Benchmark metrics:");

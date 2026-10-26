@@ -1,17 +1,17 @@
 import { attachMetrics } from "./metrics.js";
 import { createAiPlugin, normalizePluginId } from "./plugins.js";
-import { createScenario, replenishDynamicTasks } from "./scenario.js";
+import { createScenario } from "./scenario.js";
 import type { AiPluginId, SimulationOptions, SimulationProgress, SimulationResult, SimulationRunHooks, WorldEvent } from "./types.js";
 import { advanceWorldTick, applyAction, finishWorldTick, makeEvent, snapshotWorld } from "./world.js";
 
 export function runSimulation(options: SimulationOptions, hooks: SimulationRunHooks = {}): SimulationResult {
   const pluginId = normalizePluginId(options.ai) as AiPluginId;
-  const { config, world } = createScenario({
+  const { config, world, onTick, replenishTasks } = createScenario({
     iterations: Math.max(0, options.iterations),
     agentCount: Math.max(1, options.agents),
     locationCount: Math.max(3, options.locations),
     seed: options.seed,
-  });
+  }, options.scenario);
   const plugin = createAiPlugin(pluginId);
   plugin.initialize(world, config);
   plugin.hydrateWorld(world);
@@ -34,11 +34,11 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
 
   for (let tick = 0; tick < config.iterations; tick += 1) {
     world.tick = tick;
-    for (const event of advanceWorldTick(world)) {
+    for (const event of advanceWorldTick(world, onTick?.(world))) {
       lastEvent = event;
       plugin.onWorldEvent(event, world);
     }
-    for (const event of replenishDynamicTasks(world)) {
+    for (const event of replenishTasks?.(world) ?? []) {
       lastEvent = event;
       plugin.onWorldEvent(event, world);
     }
