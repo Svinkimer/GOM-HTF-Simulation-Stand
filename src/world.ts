@@ -70,7 +70,8 @@ export function isPredicateSatisfied(predicate: WorldPredicate, world: WorldStat
     case "factPresent":
       return hasFact(world, predicate.key);
     case "itemAvailable": {
-      const item = getItem(world, predicate.itemId);
+      const item = world.items[predicate.itemId];
+      if (!item || (item.singleUse && (item.quantity !== 1 || (!item.locationId && !item.ownerId)))) return false;
       const reservedByOther = item.state.reservedBy && item.state.reservedBy !== defaultAgentId;
       const ownedByOther = item.ownerId && item.ownerId !== defaultAgentId;
       return item.portable && !reservedByOther && !ownedByOther;
@@ -86,7 +87,69 @@ export function isPredicateSatisfied(predicate: WorldPredicate, world: WorldStat
   }
 }
 
+function overdue(task: SimTask, tick: number): boolean {
+  return !!task.requiredDoseId && task.deadlineTick !== undefined && tick > task.deadlineTick;
+}
+
+function deliveryError(world: WorldState, task: SimTask, actor: AgentId, completedBy = actor): string | undefined {
+  if (!task.requiredDoseId) return;
+  if (overdue(task, world.tick)) return "Delivery deadline passed";
+  if (task.status !== "open") return "Delivery is not open";
+  const agent = world.agents[actor];
+  if (!agent || actor !== completedBy || (task.assignedAgentIds.length && !task.assignedAgentIds.includes(agent.id))) {
+    return "Wrong courier";
+  }
+  if (task.targetLocationId && agent.locationId !== task.targetLocationId) return "Wrong delivery location";
+  const dose = world.items[task.requiredDoseId];
+  if (!dose?.singleUse || dose.quantity !== 1 || dose.ownerId !== agent.id || !agent.inventory.includes(dose.id)) {
+    return "Courier does not hold an unused dose";
+  }
+}
+
+function canTransferDose(world: WorldState, item: Item, from: AgentId, to: AgentId): boolean {
+  const actor = world.agents[from];
+  if (!actor || world.agents[to]?.locationId !== actor.locationId) return false;
+  if (!isPredicateSatisfied({ kind: "itemAvailable", itemId: item.id }, world, from)) return false;
+  return item.ownerId
+    ? from !== to && actor.inventory.includes(item.id)
+    : from === to && item.locationId === actor.locationId;
+}
+
+function doseActionError(action: SimAction, world: WorldState): string | undefined {
+  const task = action.taskId && world.tasks[action.taskId];
+  if (task && overdue(task, world.tick)) return "Delivery deadline passed";
+  // Validate before applying any effects, including auxiliary facts and rewards.
+  let usesDose = false;
+  for (const effect of action.effects) {
+    if (effect.kind === "completeTask") {
+      const delivery = world.tasks[effect.taskId];
+      if (!delivery?.requiredDoseId) continue;
+      const reason = deliveryError(world, delivery, action.agentId, effect.completedBy);
+      if (reason) return reason;
+    } else if (effect.kind === "transferItemToAgent") {
+      const item = world.items[effect.itemId];
+      if (!item) return "Missing item";
+      if (!item.singleUse) continue;
+      if (!canTransferDose(world, item, action.agentId, effect.agentId ?? action.agentId)) {
+        return "Dose unavailable for transfer";
+      }
+    } else if (effect.kind === "reserveItem" && world.items[effect.itemId]?.singleUse) {
+      if (!isPredicateSatisfied({ kind: "itemAvailable", itemId: effect.itemId }, world, action.agentId)) {
+        return "Dose unavailable for reservation";
+      }
+    } else {
+      continue;
+    }
+    if (usesDose || action.effects.some((e) => e.kind === "moveAgent")) {
+      return "Move, reserve, transfer and deliver in separate steps";
+    }
+    usesDose = true;
+  }
+}
+
 export function canApplyAction(action: SimAction, world: WorldState): { ok: true } | { ok: false; reason: string } {
+  const reason = doseActionError(action, world);
+  if (reason) return { ok: false, reason };
   for (const precondition of action.preconditions) {
     if (!isPredicateSatisfied(precondition, world, action.agentId)) {
       return { ok: false, reason: `Unsatisfied precondition: ${precondition.kind}` };
@@ -145,11 +208,20 @@ export function applyEffect(
     }
     case "transferItemToAgent": {
       if (!agentId) return null;
-      transferItemToAgent(world, effect.itemId, agentId);
+      if (!transferItemToAgent(world, effect.itemId, agentId, defaultAgentId)) return null;
       return makeEvent(world, "item_collected", `${agentId} collected ${effect.itemId}`, agentId, actionId, taskId);
     }
     case "completeTask": {
       const task = getTask(world, effect.taskId);
+      if (task.requiredDoseId) {
+        if (!agentId || deliveryError(world, task, agentId, effect.completedBy)) return null;
+        const dose = getItem(world, task.requiredDoseId);
+        const courier = getAgent(world, agentId);
+        courier.inventory = courier.inventory.filter((id) => id !== dose.id);
+        dose.quantity = 0;
+        delete dose.ownerId;
+        delete dose.state.reservedBy;
+      }
       task.status = "completed";
       task.pluginData.completedBy = effect.completedBy ?? agentId;
       task.pluginData.completedAtTick = world.tick;
@@ -157,7 +229,8 @@ export function applyEffect(
         releaseTaskItems(world, task, agentId);
       }
       addFact(world, { key: `task:${effect.taskId}:completed`, weight: 1.2 });
-      return makeEvent(world, "task_completed", `${effect.taskId} completed`, agentId, actionId, effect.taskId);
+      const payload = task.requiredDoseId ? { consumedItemId: task.requiredDoseId } : {};
+      return makeEvent(world, "task_completed", `${effect.taskId} completed`, agentId, actionId, effect.taskId, payload);
     }
     case "changeNeed": {
       if (!agentId) return null;
@@ -185,6 +258,7 @@ export function applyEffect(
     case "reserveItem": {
       if (!agentId) return null;
       const item = getItem(world, effect.itemId);
+      if (item.singleUse && !isPredicateSatisfied({ kind: "itemAvailable", itemId: item.id }, world, agentId)) return null;
       item.state.reservedBy = agentId;
       return makeEvent(world, "item_reserved", `${agentId} reserved ${effect.itemId}`, agentId, actionId, taskId);
     }
@@ -219,8 +293,9 @@ export function moveAgent(world: WorldState, agentId: AgentId, to: LocationId): 
   agent.locationId = to;
 }
 
-export function transferItemToAgent(world: WorldState, itemId: ItemId, agentId: AgentId): void {
+export function transferItemToAgent(world: WorldState, itemId: ItemId, agentId: AgentId, actor = agentId): boolean {
   const item = getItem(world, itemId);
+  if (item.singleUse && !canTransferDose(world, item, actor, agentId)) return false;
   const agent = getAgent(world, agentId);
   if (item.locationId) {
     const location = world.locations[item.locationId];
@@ -236,6 +311,7 @@ export function transferItemToAgent(world: WorldState, itemId: ItemId, agentId: 
   if (!agent.inventory.includes(itemId)) {
     agent.inventory.push(itemId);
   }
+  return true;
 }
 
 export function hasFact(world: WorldState, key: string): boolean {
@@ -299,7 +375,7 @@ export function advanceWorldTick(world: WorldState, externalEvents: readonly Wor
 }
 
 export function taskIsAvailable(task: SimTask, world: WorldState, agentId = task.assignedAgentIds[0]): boolean {
-  if (task.status !== "open") return false;
+  if (task.status !== "open" || overdue(task, world.tick)) return false;
   if (task.dependencies.some((dependencyId) => world.tasks[dependencyId]?.status !== "completed")) return false;
   if (taskRequiresItem(task)) {
     const item = findItemForTask(task, world);
@@ -316,12 +392,14 @@ export function candidateTasksForAgent(agent: Agent, world: WorldState): SimTask
 }
 
 export function taskRequiresItem(task: SimTask): boolean {
+  if (task.requiredDoseId) return true;
   return ["collect_resource", "deliver_item", "repair_location", "trade_goods", "satisfy_need", "investigate_rumor"].includes(
     task.taskType,
   );
 }
 
 export function findItemForTask(task: SimTask, world: WorldState): Item | undefined {
+  if (task.requiredDoseId) return world.items[task.requiredDoseId];
   for (const entityId of task.targetEntityIds) {
     const item = world.items[entityId];
     if (item) return item;
@@ -340,7 +418,7 @@ function resourceDemand(world: WorldState): Map<ItemId, SimTask[]> {
   for (const task of Object.values(world.tasks)) {
     if (!taskRequiresItem(task) || (task.status !== "open" && task.status !== "blocked")) continue;
     // A missing target must not look like a released resource.
-    const key = task.targetEntityIds.find((id) => world.items[id] || world.activeConflicts[id])
+    const key = task.requiredDoseId ?? task.targetEntityIds.find((id) => world.items[id] || world.activeConflicts[id])
       ?? findItemForTask(task, world)?.id;
     if (!key) continue;
     const tasks = byItem.get(key) ?? [];
@@ -407,7 +485,15 @@ function observeConflicts(world: WorldState, endOfTick = false): WorldEvent[] {
 }
 
 export function finishWorldTick(world: WorldState): WorldEvent[] {
-  const events = observeConflicts(world, true);
+  // External events and all NPC turns precede expiry, then conflicts are reconciled.
+  const events: WorldEvent[] = [];
+  for (const task of Object.values(world.tasks)) {
+    if ((task.status === "open" || task.status === "blocked") && overdue(task, world.tick + 1)) {
+      task.status = "failed";
+      events.push(makeEvent(world, "task_expired", task.id, undefined, undefined, task.id, { deadlineTick: task.deadlineTick }));
+    }
+  }
+  events.push(...observeConflicts(world, true));
   world.events.push(...events);
   return events;
 }
@@ -417,7 +503,7 @@ function releaseTaskItems(world: WorldState, task: SimTask, agentId: AgentId): v
   const location = world.locations[agent.locationId];
   for (const entityId of task.targetEntityIds) {
     const item = world.items[entityId];
-    if (!item || item.ownerId !== agentId) continue;
+    if (!item || item.singleUse || item.ownerId !== agentId) continue;
     agent.inventory = agent.inventory.filter((itemId) => itemId !== item.id);
     delete item.ownerId;
     item.locationId = agent.locationId;

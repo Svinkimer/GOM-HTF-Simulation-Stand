@@ -464,7 +464,7 @@ function buildTaskPlan(
       ],
       effects: [
         { kind: "transferItemToAgent", itemId: targetItem.id },
-        { kind: "addFact", fact: { key: `item:${targetItem.id}:used-for:${task.id}`, weight: 1.1 } },
+        { kind: "addFact", fact: { key: `item:${targetItem.id}:${targetItem.singleUse ? "collected-for" : "used-for"}:${task.id}`, weight: 1.1 } },
       ],
     }));
   } else if (options.style === "goap" && task.taskType === "resolve_conflict" && agent.traits.includes("aggressive")) {

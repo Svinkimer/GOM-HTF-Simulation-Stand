@@ -111,6 +111,7 @@ export interface Item extends WorldEntity {
   containerId?: ItemId;
   state: ItemState;
   quantity?: number;
+  singleUse?: boolean;
   portable: boolean;
   affordances: ItemAffordance[];
   requiredSkills: SkillTag[];
@@ -135,6 +136,8 @@ export interface SimTask extends WorldEntity {
   effects: WorldEffect[];
   priority: number;
   deadlineTick?: number;
+  /** Delivery consumes this dose. Its deadline includes the last NPC turn. */
+  requiredDoseId?: ItemId;
   dependencies: TaskId[];
   status: TaskStatus;
   semanticTags: string[];
