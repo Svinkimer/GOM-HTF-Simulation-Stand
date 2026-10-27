@@ -138,6 +138,7 @@ function createInitialWorld(options: ScenarioBuildOptions, id = "default-social-
     events: [],
     branchId: "main",
     activeConflicts: {},
+    guildOrders: {},
     counters: { eventsCreated: 0, conflictsDetected: 0, conflictsResolved: 0 },
     pluginData: {},
   };

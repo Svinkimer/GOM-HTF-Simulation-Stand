@@ -1,3 +1,6 @@
+import { makeEvent } from "./events.js";
+import { confirmGuildDelivery, expireGuildOrders } from "./social.js";
+export { makeEvent } from "./events.js";
 import type {
   ActionResult,
   Agent,
@@ -230,7 +233,9 @@ export function applyEffect(
       }
       addFact(world, { key: `task:${effect.taskId}:completed`, weight: 1.2 });
       const payload = task.requiredDoseId ? { consumedItemId: task.requiredDoseId } : {};
-      return makeEvent(world, "task_completed", `${effect.taskId} completed`, agentId, actionId, effect.taskId, payload);
+      const event = makeEvent(world, "task_completed", `${effect.taskId} completed`, agentId, actionId, effect.taskId, payload);
+      confirmGuildDelivery(world, event);
+      return event;
     }
     case "changeNeed": {
       if (!agentId) return null;
@@ -344,28 +349,6 @@ export function shortestPath(world: WorldState, from: LocationId, to: LocationId
     }
   }
   return [from];
-}
-
-export function makeEvent(
-  world: WorldState,
-  type: string,
-  message: string,
-  agentId?: AgentId,
-  actionId?: string,
-  taskId?: TaskId,
-  payload: Record<string, unknown> = {},
-): WorldEvent {
-  return {
-    branchId: world.branchId,
-    id: `event-${world.tick}-${++world.counters.eventsCreated}`,
-    tick: world.tick,
-    type,
-    message,
-    agentId,
-    actionId,
-    taskId,
-    payload,
-  };
 }
 
 export function advanceWorldTick(world: WorldState, externalEvents: readonly WorldEvent[] = []): WorldEvent[] {
@@ -493,6 +476,7 @@ export function finishWorldTick(world: WorldState): WorldEvent[] {
       events.push(makeEvent(world, "task_expired", task.id, undefined, undefined, task.id, { deadlineTick: task.deadlineTick }));
     }
   }
+  expireGuildOrders(world, events);
   events.push(...observeConflicts(world, true));
   world.events.push(...events);
   return events;
