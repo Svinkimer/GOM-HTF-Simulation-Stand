@@ -1,8 +1,37 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createScenario } from "../src/scenario.js";
+import { runSimulation } from "../src/simulation.js";
 import type { SimAction } from "../src/types.js";
 import { applyAction, applyEffect, finishWorldTick, moveAgent, taskIsAvailable, transferItemToAgent } from "../src/world.js";
+
+test("local supply covers both deliveries, while the first collector determines the blocked goal in a shortage", () => {
+  const options = { ai: "ghtn", iterations: 12, agents: 4, locations: 6, seed: "a" } as const;
+  const control = runSimulation({ ...options, scenario: "medicine-control" });
+  assert.equal(control.conflicts.detected, 0);
+  assert.equal(control.world.guildOrders["guild-delivery"]?.status, "fulfilled");
+  assert.equal(control.world.tasks["watch-delivery"]?.status, "completed");
+  assert.equal(control.world.tasks["family-care"]?.status, "completed");
+  assert.ok(!control.world.events.some((event) => event.type === "task_blocked"));
+
+  for (const [seed, winner, blocked] of [
+    ["a", "watch-delivery", "guild-delivery"],
+    ["b", "guild-delivery", "watch-delivery"],
+  ] as const) {
+    const { world, conflicts } = runSimulation({ ...options, seed, scenario: "medicine-shortage" });
+    const collected = world.events.find((event) => event.type === "item_collected");
+    const obstacles = world.events.filter((event) => event.type === "task_blocked");
+    assert.equal(collected?.taskId, winner);
+    assert.deepEqual(obstacles.map((event) => event.taskId), [blocked]);
+    assert.ok(collected && collected.tick < obstacles[0]!.tick);
+    assert.equal(conflicts.open, 1);
+    assert.equal(world.tasks[winner]?.status, "completed");
+    assert.equal(world.tasks[blocked]?.status, "blocked");
+    assert.equal(world.tasks["family-care"]?.status, "completed");
+    assert.equal(world.items["dose-2"]?.quantity, 1);
+    assert.equal(world.items["dose-2"]?.locationId, "loc-3");
+  }
+});
 
 function delivery() {
   const { world } = createScenario({ iterations: 4, agentCount: 2, locationCount: 4, seed: "dose" }, "static");

@@ -1,4 +1,5 @@
 import { Rng } from "./random.js";
+import { medicineScenario } from "./scenarios/medicine.js";
 import { makeEvent, taskIsAvailable } from "./world.js";
 import type {
   Agent,
@@ -43,6 +44,8 @@ const factories = new Map<string, ScenarioFactory>([
     replenishTasks: replenishDynamicTasks,
   })],
   ["static", (options) => createInitialWorld(options, "static")],
+  ["medicine-control", medicineScenario("control", createBaseWorld)],
+  ["medicine-shortage", medicineScenario("shortage", createBaseWorld)],
 ]);
 
 export function listScenarios(): string[] {
@@ -114,6 +117,13 @@ const taskItemTags: Record<string, string> = {
 };
 
 function createInitialWorld(options: ScenarioBuildOptions, id = "default-social-rpg-sandbox"): ScenarioBuildResult {
+  const { config, world, rng } = createBaseWorld(options, id);
+  createItems(world, config.agentCount, config.locationCount);
+  createTasks(world, rng);
+  return { config, world };
+}
+
+function createBaseWorld(options: ScenarioBuildOptions, id: string) {
   const locationCount = Math.max(3, options.locationCount);
   const agentCount = Math.max(1, options.agentCount);
   const rng = new Rng(options.seed);
@@ -147,10 +157,7 @@ function createInitialWorld(options: ScenarioBuildOptions, id = "default-social-
   createOrganizations(world);
   createAgents(world, agentCount, locationCount, rng);
   connectRelations(world, rng);
-  createItems(world, agentCount, locationCount);
-  createTasks(world, rng);
-
-  return { config, world };
+  return { config, world, rng };
 }
 
 function advanceSandbox(world: WorldState): WorldEvent[] {

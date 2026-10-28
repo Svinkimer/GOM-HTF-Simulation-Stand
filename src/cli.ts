@@ -28,7 +28,9 @@ export function runCli(argv: string[]): number {
     if (cliOptions.json) {
       console.log(JSON.stringify(result, null, 2));
     } else {
-      printHumanResult(result.pluginId, cliOptions.simulation, result.metrics);
+      printHumanResult(result.pluginId, {
+        ...cliOptions.simulation, agents: result.config.agentCount, locations: result.config.locationCount,
+      }, result.metrics);
     }
     return 0;
   } catch (error) {
