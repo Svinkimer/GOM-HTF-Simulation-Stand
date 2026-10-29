@@ -6,7 +6,7 @@ import { advanceWorldTick, applyAction, finishWorldTick, makeEvent, snapshotWorl
 
 export function runSimulation(options: SimulationOptions, hooks: SimulationRunHooks = {}): SimulationResult {
   const pluginId = normalizePluginId(options.ai) as AiPluginId;
-  const { config, world, onTick, replenishTasks } = createScenario({
+  const { config, world, initialConditions, onTick, replenishTasks } = createScenario({
     iterations: Math.max(0, options.iterations),
     agentCount: Math.max(1, options.agents),
     locationCount: Math.max(3, options.locations),
@@ -93,6 +93,7 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
   }
 
   const result = attachMetrics({
+    initialConditions,
     config,
     pluginId,
     architecture: plugin.architecture,

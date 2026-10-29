@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createScenario } from "../src/scenario.js";
+import { issueReserveAction } from "../src/scenarios/medicine.js";
 import { runSimulation } from "../src/simulation.js";
 import type { SimAction } from "../src/types.js";
 import { applyAction, applyEffect, finishWorldTick, moveAgent, taskIsAvailable, transferItemToAgent } from "../src/world.js";
@@ -31,6 +32,45 @@ test("local supply covers both deliveries, while the first collector determines 
     assert.equal(world.items["dose-2"]?.quantity, 1);
     assert.equal(world.items["dose-2"]?.locationId, "loc-3");
   }
+});
+
+test("supply shifts follow the initial schedule across planners and trigger replanning", () => {
+  const options = { scenario: "medicine-disruption", seed: "c", iterations: 10, agents: 4, locations: 6 };
+  const first = runSimulation({ ...options, ai: "ghtn" });
+  const second = runSimulation({ ...options, ai: "ma-htn" });
+  const initial = first.initialConditions!;
+  assert.deepEqual(initial, second.initialConditions);
+  assert.equal(initial.world.items["dose-1"]?.locationId, "loc-0");
+  for (const { world, diagnostics } of [first, second]) {
+    const shifts = world.events.filter((event) => event.type === "resource_shifted");
+    assert.deepEqual(shifts.map(({ tick, payload }) => ({ tick, ...payload })), initial.schedule);
+    const plans = diagnostics.plans.filter((plan) => plan.goalTaskId === "guild-delivery");
+    assert.ok(plans[0]!.createdAtTick < shifts[0]!.tick);
+    assert.equal(plans[1]?.createdAtTick, shifts[0]!.tick);
+    assert.equal(world.guildOrders["guild-delivery"]?.status, "fulfilled");
+  }
+  const other = runSimulation({ ...options, ai: "ghtn", seed: "b" }).initialConditions!;
+  assert.notEqual(other.world.agents["agent-1"]!.locationId, initial.world.agents["agent-1"]!.locationId);
+  assert.notEqual(other.world.tasks["guild-delivery"]!.deadlineTick, initial.world.tasks["guild-delivery"]!.deadlineTick);
+  assert.notDeepEqual(other.schedule, initial.schedule);
+});
+
+test("only the storekeeper can hand the reserve to a visitor at the warehouse", () => {
+  const { world } = createScenario({ seed: "c", iterations: 10, agentCount: 5, locationCount: 6 }, "medicine-storekeeper");
+  const visitor = "agent-1";
+  const issue = issueReserveAction(world, visitor);
+  const reserve = world.items["dose-2"]!;
+  assert.equal(applyAction(issue, world).success, false);
+  moveAgent(world, visitor, "loc-3");
+  assert.equal(applyAction({ ...issue, agentId: visitor, preconditions: [] }, world).success, false);
+  assert.equal(reserve.ownerId, issue.agentId);
+  const result = applyAction(issue, world);
+  assert.ok(result.success);
+  const transfer = result.events.find((event) => event.type === "item_transferred");
+  assert.equal(transfer?.executorId, issue.agentId);
+  assert.deepEqual(transfer?.payload, { itemId: reserve.id, recipientId: visitor });
+  assert.equal(reserve.ownerId, visitor);
+  assert.equal(applyAction(issue, world).success, false);
 });
 
 function delivery() {

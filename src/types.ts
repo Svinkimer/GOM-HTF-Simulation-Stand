@@ -371,7 +371,20 @@ export interface SimulationRunHooks {
   onProgress?: (progress: SimulationProgress) => void;
 }
 
+export interface SupplyShift {
+  tick: number;
+  itemId: ItemId;
+  from: LocationId;
+  to: LocationId;
+}
+
+export interface InitialConditions {
+  world: WorldState;
+  schedule: SupplyShift[];
+}
+
 export interface SimulationResult {
+  initialConditions?: InitialConditions;
   conflicts: ConflictSummary;
   config: ScenarioConfig;
   pluginId: AiPluginId;

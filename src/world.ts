@@ -212,6 +212,10 @@ export function applyEffect(
     case "transferItemToAgent": {
       if (!agentId) return null;
       if (!transferItemToAgent(world, effect.itemId, agentId, defaultAgentId)) return null;
+      if (defaultAgentId && defaultAgentId !== agentId) {
+        return makeEvent(world, "item_transferred", `${defaultAgentId} handed ${effect.itemId} to ${agentId}`,
+          defaultAgentId, actionId, taskId, { itemId: effect.itemId, recipientId: agentId });
+      }
       return makeEvent(world, "item_collected", `${agentId} collected ${effect.itemId}`, agentId, actionId, taskId);
     }
     case "completeTask": {

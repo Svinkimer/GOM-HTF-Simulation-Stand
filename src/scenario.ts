@@ -4,6 +4,7 @@ import { makeEvent, taskIsAvailable } from "./world.js";
 import type {
   Agent,
   AgentId,
+  InitialConditions,
   Item,
   Location,
   Organization,
@@ -27,6 +28,7 @@ export interface ScenarioBuildOptions {
 }
 
 export interface ScenarioBuildResult {
+  initialConditions?: InitialConditions;
   config: ScenarioConfig;
   world: WorldState;
   /** Return external events before conflict detection. The world logs them. */
@@ -46,6 +48,8 @@ const factories = new Map<string, ScenarioFactory>([
   ["static", (options) => createInitialWorld(options, "static")],
   ["medicine-control", medicineScenario("control", createBaseWorld)],
   ["medicine-shortage", medicineScenario("shortage", createBaseWorld)],
+  ["medicine-disruption", medicineScenario("disruption", createBaseWorld)],
+  ["medicine-storekeeper", medicineScenario("storekeeper", createBaseWorld)],
 ]);
 
 export function listScenarios(): string[] {
