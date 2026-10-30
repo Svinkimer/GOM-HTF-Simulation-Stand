@@ -7,7 +7,7 @@ import { applyAction } from "../src/world.js";
 import { runSimulation } from "../src/simulation.js";
 import type { AiPluginId, BenchmarkMetrics, SimulationProgress } from "../src/types.js";
 
-const implementedPlugins: AiPluginId[] = ["goap", "htn", "ghtn", "ma-htn"];
+const implementedPlugins: AiPluginId[] = ["scripted", "goap", "htn", "ghtn", "ma-htn"];
 
 test("registry exposes implemented AI plugins and a disabled GOM-HTF placeholder", () => {
   const plugins = listAiPlugins();

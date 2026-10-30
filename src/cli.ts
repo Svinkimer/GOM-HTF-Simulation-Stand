@@ -99,7 +99,7 @@ Usage:
   npm run simulate -- --ai=goap --iterations=250 --agents=40 --locations=12 --seed=nir-semester-2
 
 Options:
-  --ai=goap|htn|ghtn|ma-htn  AI architecture plugin
+  --ai=NAME                  ${listAiPlugins().filter((plugin) => plugin.implemented).map((plugin) => plugin.id).join(" | ")}
   --scenario=NAME            ${listScenarios().join(" | ")} (default: ${DEFAULT_SCENARIO})
   --iterations=N             Simulation ticks
   --agents=N                 Number of NPC agents
@@ -109,6 +109,11 @@ Options:
   --quiet, --no-progress     Disable live progress output
   --verbose                  Print each selected action on a separate line
   --list-ai                  List registered AI plugins
+
+Direct scripting (--ai=scripted) follows assignments in order. For medicine deliveries it
+walks to the dose, collects it, walks to the destination and delivers it.
+A blocked step waits for the required conditions. The planner sees only the
+current world. This comparison covers NPC actions, not authored quest systems.
 `);
 }
 

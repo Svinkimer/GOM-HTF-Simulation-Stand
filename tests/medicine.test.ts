@@ -8,7 +8,7 @@ import type { SimAction } from "../src/types.js";
 import { advanceWorldTick, applyAction, applyEffect, finishWorldTick, moveAgent, taskIsAvailable, transferItemToAgent } from "../src/world.js";
 
 test("all baseline planners complete the control and report a missing dose without a delivery plan", () => {
-  for (const ai of ["goap", "htn", "ghtn", "ma-htn"] as const) {
+  for (const ai of ["scripted", "goap", "htn", "ghtn", "ma-htn"] as const) {
     const control = runSimulation({ ai, scenario: "medicine-control", seed: "a", iterations: 12, agents: 4, locations: 6 });
     assert.ok(Object.values(control.world.tasks).every((task) => task.status === "completed"), ai);
     assert.equal(control.diagnostics.failedActions, 0, ai);
@@ -26,6 +26,24 @@ test("all baseline planners complete the control and report a missing dose witho
     assert.equal(applyEffect(task.effects[0]!, world, actor), null);
     assert.equal(task.status, "blocked");
   }
+});
+
+test("scripted NPC follows the delivery sequence and waits at a blocked pickup", () => {
+  const options = { ai: "scripted", seed: "a", iterations: 8, agents: 4, locations: 6 } as const;
+  const control = runSimulation({ ...options, scenario: "medicine-control" });
+  const delivery = control.actionResults.filter(({ action }) => action.taskId === "guild-delivery");
+  assert.deepEqual(delivery.map(({ action }) => action.actionType), ["move", "collect", "move", "complete"]);
+  assert.equal(delivery[1]?.action.targetItemId, "dose-1");
+  assert.ok(delivery.every(({ success, action }) => success && action.agentId === "agent-1"));
+
+  const shortage = runSimulation({ ...options, scenario: "medicine-shortage" });
+  const obstacle = shortage.world.events.find((event) => event.type === "task_blocked");
+  assert.equal(obstacle?.taskId, "guild-delivery");
+  assert.equal(obstacle?.payload.step, "collect");
+  const turns = shortage.actionResults.filter(({ action }) => action.agentId === "agent-1");
+  assert.equal(turns.length, options.iterations);
+  assert.ok(turns.every(({ action }) => action.actionType === "wait" && action.taskId === "guild-delivery"));
+  assert.match(turns[0]!.action.name, /collect .*dose_unavailable/);
 });
 
 test("unreachable tasks recover when the route reopens and cannot be completed remotely", () => {

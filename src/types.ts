@@ -5,9 +5,9 @@ export type ItemId = string;
 export type TaskId = string;
 export type OrganizationId = string;
 export type RoleId = string;
-export type AiPluginId = "goap" | "htn" | "ghtn" | "ma-htn" | "gom-htf";
+export type AiPluginId = "scripted" | "goap" | "htn" | "ghtn" | "ma-htn" | "gom-htf";
 
-export type AiArchitecture = "GOAP" | "HTN" | "GHTN" | "MA_HTN" | "GOM_HTF";
+export type AiArchitecture = "SCRIPTED" | "GOAP" | "HTN" | "GHTN" | "MA_HTN" | "GOM_HTF";
 export type PluginData = Record<string, unknown>;
 
 export interface WorldEntity {

@@ -401,7 +401,7 @@ export function advanceWorldTick(world: WorldState, externalEvents: readonly Wor
   return events;
 }
 
-function medicineObstacle(task: SimTask, world: WorldState, agentId: AgentId): string | undefined {
+export function medicineObstacle(task: SimTask, world: WorldState, agentId: AgentId): string | undefined {
   const agent = world.agents[agentId];
   if (!agent || !task.assignedAgentIds.includes(agentId)) return "wrong_agent";
   if (overdue(task, world.tick)) return "deadline_passed";
@@ -424,6 +424,17 @@ function medicineObstacle(task: SimTask, world: WorldState, agentId: AgentId): s
   if (!to || shortestPath(world, from, to).at(-1) !== to) return "no_route_to_goal";
 }
 
+export function blockedStep(reason: string): string {
+  switch (reason) {
+    case "missing_dose":
+    case "dose_unavailable": return "collect";
+    case "no_route_to_dose": return "move_to_dose";
+    case "no_route_to_goal": return "move_to_goal";
+    case "deadline_passed": return "complete";
+    default: return "start";
+  }
+}
+
 // Report obstacles before goal selection, including tasks that produce no plan.
 function updateTaskObstacles(world: WorldState): WorldEvent[] {
   const events: WorldEvent[] = [];
@@ -435,7 +446,7 @@ function updateTaskObstacles(world: WorldState): WorldEvent[] {
     if (status === task.status) continue;
     task.status = status;
     events.push(makeEvent(world, reason ? "task_blocked" : "task_unblocked", task.name,
-      agentId, undefined, task.id, { itemId: task.requiredDoseId, reason }));
+      agentId, undefined, task.id, { itemId: task.requiredDoseId, reason, step: reason && blockedStep(reason) }));
   }
   return events;
 }

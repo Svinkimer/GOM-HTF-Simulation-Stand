@@ -20,11 +20,13 @@ import type {
   WorldState,
 } from "./types.js";
 import {
+  blockedStep,
   canApplyAction,
   candidateTasksForAgent,
   findItemForTask,
   getAgent,
   literalForAction,
+  medicineObstacle,
   shortestPath,
   taskIsAvailable,
   taskRequiresItem,
@@ -55,6 +57,13 @@ const defaultConstants: PluginConstants = {
 };
 
 export const pluginRegistry: Record<AiPluginId, PluginRegistration> = {
+  scripted: {
+    id: "scripted",
+    architecture: "SCRIPTED",
+    implemented: true,
+    description: "Direct scripting of NPC tasks using shared world actions.",
+    create: () => new ScriptedPlugin(),
+  },
   goap: {
     id: "goap",
     architecture: "GOAP",
@@ -233,20 +242,24 @@ abstract class BasePlugin implements AiPlugin {
     };
   }
 
-  protected waitPlan(agentId: AgentId, context: PlanningContext, world: WorldState): AiPlan {
+  protected waitPlan(agentId: AgentId, context: PlanningContext, world: WorldState,
+                     blocked?: { task: SimTask; reason: string }): AiPlan {
     const action = makeAction({
       pluginId: this.id,
       agentId,
       tick: context.tick,
       index: 0,
-      name: "Wait for a relevant task",
+      name: blocked
+        ? `Wait for ${blocked.task.id}: ${blockedStep(blocked.reason)} (${blocked.reason})`
+        : "Wait for a relevant task",
+      taskId: blocked?.task.id,
       actionType: "wait",
       taskType: "wait",
       cost: 0.2,
       narrativeRisk: 0,
       effects: world.rules === "medicine" ? [] : [{ kind: "addFact", fact: { key: `wait:${agentId}:${context.tick}`, weight: 0.1 } }],
     });
-    return this.createPlan(agentId, undefined, [action], context);
+    return this.createPlan(agentId, blocked?.task, [action], context);
   }
 
   protected isPlanStillUsable(plan: AiPlan, world: WorldState): boolean {
@@ -270,6 +283,34 @@ abstract class BasePlugin implements AiPlugin {
       conflictsResolved: 0,
       notes: [],
     };
+  }
+}
+
+class ScriptedPlugin extends BasePlugin {
+  readonly id = "scripted" as const;
+  readonly architecture = "SCRIPTED" as const;
+
+  buildPlan(agentId: AgentId, world: WorldSnapshot, context: PlanningContext): AiPlan {
+    const agent = getAgent(world, agentId);
+    // Keep assignment order even when another goal could bypass a blocked delivery.
+    for (const id of agent.activeTasks) {
+      const task = world.tasks[id];
+      if (!task || (task.status !== "open" && task.status !== "blocked")) continue;
+      if (!taskIsAvailable(task, world, agentId)) {
+        if (world.rules !== "medicine") continue;
+        const reason = medicineObstacle(task, world, agentId) ?? "blocked";
+        return this.waitPlan(agentId, context, world, { task, reason });
+      }
+
+      // Bind the current item and destination without scoring alternative plans.
+      return buildTaskPlan(this.id, this.architecture, agent, task, world, context, {
+        style: "scripted",
+        includeCoordination: false,
+        preferRoleSafety: true,
+        includeReportStep: false,
+      });
+    }
+    return this.waitPlan(agentId, context, world);
   }
 }
 
@@ -353,7 +394,7 @@ class MaHtnPlugin extends BasePlugin {
   }
 }
 
-type PlanStyle = "goap" | "htn" | "ghtn" | "ma-htn";
+type PlanStyle = "scripted" | "goap" | "htn" | "ghtn" | "ma-htn";
 
 function buildTaskPlan(
   pluginId: AiPluginId,
@@ -637,7 +678,7 @@ function makeAction(args: {
 }
 
 function isPluginId(value: string): value is AiPluginId {
-  return value === "goap" || value === "htn" || value === "ghtn" || value === "ma-htn" || value === "gom-htf";
+  return Object.hasOwn(pluginRegistry, value);
 }
 
 function roleScore(agent: Agent, task: SimTask): number {
