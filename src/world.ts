@@ -94,7 +94,11 @@ function overdue(task: SimTask, tick: number): boolean {
   return !!task.requiredDoseId && task.deadlineTick !== undefined && tick > task.deadlineTick;
 }
 
-function deliveryError(world: WorldState, task: SimTask, actor: AgentId, completedBy = actor): string | undefined {
+function completionError(world: WorldState, task: SimTask, actor: AgentId, completedBy = actor): string | undefined {
+  if (world.rules === "medicine") {
+    if (actor !== completedBy || !taskIsAvailable(task, world, actor)) return "Task unavailable to this agent";
+    if (world.agents[actor]?.locationId !== task.targetLocationId) return "Wrong task location";
+  }
   if (!task.requiredDoseId) return;
   if (overdue(task, world.tick)) return "Delivery deadline passed";
   if (task.status !== "open") return "Delivery is not open";
@@ -126,9 +130,10 @@ function doseActionError(action: SimAction, world: WorldState): string | undefin
   for (const effect of action.effects) {
     if (effect.kind === "completeTask") {
       const delivery = world.tasks[effect.taskId];
-      if (!delivery?.requiredDoseId) continue;
-      const reason = deliveryError(world, delivery, action.agentId, effect.completedBy);
+      if (!delivery) return "Unknown task";
+      const reason = completionError(world, delivery, action.agentId, effect.completedBy);
       if (reason) return reason;
+      if (!delivery.requiredDoseId) continue;
     } else if (effect.kind === "transferItemToAgent") {
       const item = world.items[effect.itemId];
       if (!item) return "Missing item";
@@ -150,7 +155,38 @@ function doseActionError(action: SimAction, world: WorldState): string | undefin
   }
 }
 
+// Validate the actual effect even if a planner omitted its preconditions.
+function allowedMedicineAction(action: SimAction, world: WorldState): boolean {
+  const agent = world.agents[action.agentId];
+  if (!agent) return false;
+  if (action.actionType === "wait") return action.effects.length === 0;
+  const [effect] = action.effects;
+  if (!effect || action.effects.length !== 1) return false;
+  if (action.actionType === "trade") {
+    return agent.roles.some((role) => role.id === "storekeeper") && agent.locationId === "loc-3" &&
+      effect.kind === "transferItemToAgent" && effect.itemId === "dose-2" &&
+      !!effect.agentId && effect.agentId === action.targetAgentIds[0] && world.items[effect.itemId]?.ownerId === agent.id;
+  }
+  const task = action.taskId && world.tasks[action.taskId];
+  if (!task) return false;
+  if (action.actionType === "complete") return effect.kind === "completeTask" && effect.taskId === task.id;
+  if (!taskIsAvailable(task, world, agent.id)) return false;
+  switch (action.actionType) {
+    case "move":
+      return effect.kind === "moveAgent" && (!effect.agentId || effect.agentId === agent.id) &&
+        effect.to === action.targetLocationId;
+    case "collect":
+      return effect.kind === "transferItemToAgent" && (!effect.agentId || effect.agentId === agent.id) &&
+        effect.itemId === task.requiredDoseId;
+    default:
+      return false;
+  }
+}
+
 export function canApplyAction(action: SimAction, world: WorldState): { ok: true } | { ok: false; reason: string } {
+  if (world.rules === "medicine" && !allowedMedicineAction(action, world)) {
+    return { ok: false, reason: "Action unavailable for this medicine task" };
+  }
   const reason = doseActionError(action, world);
   if (reason) return { ok: false, reason };
   for (const precondition of action.preconditions) {
@@ -219,9 +255,11 @@ export function applyEffect(
       return makeEvent(world, "item_collected", `${agentId} collected ${effect.itemId}`, agentId, actionId, taskId);
     }
     case "completeTask": {
-      const task = getTask(world, effect.taskId);
+      const task = world.tasks[effect.taskId];
+      if (!task || (!agentId && world.rules === "medicine")) return null;
+      if (agentId && completionError(world, task, agentId, effect.completedBy)) return null;
       if (task.requiredDoseId) {
-        if (!agentId || deliveryError(world, task, agentId, effect.completedBy)) return null;
+        if (!agentId) return null;
         const dose = getItem(world, task.requiredDoseId);
         const courier = getAgent(world, agentId);
         courier.inventory = courier.inventory.filter((id) => id !== dose.id);
@@ -356,12 +394,54 @@ export function shortestPath(world: WorldState, from: LocationId, to: LocationId
 }
 
 export function advanceWorldTick(world: WorldState, externalEvents: readonly WorldEvent[] = []): WorldEvent[] {
-  const events = [...externalEvents, ...observeConflicts(world)];
+  const events = [...externalEvents];
+  if (world.rules === "medicine") events.push(...updateTaskObstacles(world));
+  events.push(...observeConflicts(world));
   world.events.push(...events);
   return events;
 }
 
+function medicineObstacle(task: SimTask, world: WorldState, agentId: AgentId): string | undefined {
+  const agent = world.agents[agentId];
+  if (!agent || !task.assignedAgentIds.includes(agentId)) return "wrong_agent";
+  if (overdue(task, world.tick)) return "deadline_passed";
+  if (task.dependencies.some((id) => world.tasks[id]?.status !== "completed")) return "dependency";
+  if (!task.preconditions.every((p) => isPredicateSatisfied(p, world, agentId))) return "precondition";
+  let from = agent.locationId;
+  if (taskRequiresItem(task)) {
+    const itemId = task.requiredDoseId;
+    const dose = itemId && world.items[itemId];
+    if (!dose || !dose.singleUse || dose.quantity !== 1) return "missing_dose";
+    if (!isPredicateSatisfied({ kind: "itemAvailable", itemId: dose.id }, world, agentId)) return "dose_unavailable";
+    if (dose.ownerId === agentId) {
+      if (!agent.inventory.includes(dose.id)) return "missing_dose";
+    } else {
+      if (!dose.locationId || shortestPath(world, from, dose.locationId).at(-1) !== dose.locationId) return "no_route_to_dose";
+      from = dose.locationId;
+    }
+  }
+  const to = task.targetLocationId;
+  if (!to || shortestPath(world, from, to).at(-1) !== to) return "no_route_to_goal";
+}
+
+// Report obstacles before goal selection, including tasks that produce no plan.
+function updateTaskObstacles(world: WorldState): WorldEvent[] {
+  const events: WorldEvent[] = [];
+  for (const task of Object.values(world.tasks)) {
+    if (task.status !== "open" && task.status !== "blocked") continue;
+    const agentId = task.assignedAgentIds[0]!;
+    const reason = medicineObstacle(task, world, agentId);
+    const status = reason ? "blocked" : "open";
+    if (status === task.status) continue;
+    task.status = status;
+    events.push(makeEvent(world, reason ? "task_blocked" : "task_unblocked", task.name,
+      agentId, undefined, task.id, { itemId: task.requiredDoseId, reason }));
+  }
+  return events;
+}
+
 export function taskIsAvailable(task: SimTask, world: WorldState, agentId = task.assignedAgentIds[0]): boolean {
+  if (world.rules === "medicine") return task.status === "open" && !medicineObstacle(task, world, agentId);
   if (task.status !== "open" || overdue(task, world.tick)) return false;
   if (task.dependencies.some((dependencyId) => world.tasks[dependencyId]?.status !== "completed")) return false;
   if (taskRequiresItem(task)) {

@@ -3,7 +3,7 @@ import type { Rng } from "../random.js";
 import type { ScenarioBuildOptions, ScenarioBuildResult } from "../scenario.js";
 import { acceptGuildDelivery, offerGuildDelivery } from "../social.js";
 import type { AgentId, SimAction, SimTask, SupplyShift, WorldEvent, WorldState } from "../types.js";
-import { isPredicateSatisfied, moveAgent, transferItemToAgent } from "../world.js";
+import { moveAgent, transferItemToAgent } from "../world.js";
 
 type BaseWorld = (options: ScenarioBuildOptions, id: string) => ScenarioBuildResult & { rng: Rng };
 type Variant = "control" | "shortage" | "disruption" | "storekeeper";
@@ -40,22 +40,6 @@ function addPersonalGoal(world: WorldState, agentId: string, id: string, name: s
   world.locations[destination]!.tasks.push(id);
 }
 
-function updateDeliveries(world: WorldState): WorldEvent[] {
-  const events: WorldEvent[] = [];
-  for (const task of Object.values(world.tasks)) {
-    const itemId = task.requiredDoseId;
-    if (!itemId || (task.status !== "open" && task.status !== "blocked")) continue;
-    const agentId = task.assignedAgentIds[0]!;
-    const available = isPredicateSatisfied({ kind: "itemAvailable", itemId }, world, agentId);
-    const status = available ? "open" : "blocked";
-    if (task.status === status) continue;
-    task.status = status;
-    events.push(makeEvent(world, available ? "task_unblocked" : "task_blocked", task.name,
-      agentId, undefined, task.id, { itemId }));
-  }
-  return events;
-}
-
 function advanceSupply(world: WorldState, schedule: SupplyShift[]): WorldEvent[] {
   const events: WorldEvent[] = [];
   for (const shift of schedule) {
@@ -71,7 +55,7 @@ function advanceSupply(world: WorldState, schedule: SupplyShift[]): WorldEvent[]
     events.push(makeEvent(world, "resource_shifted", `${itemId} moved from ${from} to ${to}`,
       undefined, undefined, undefined, { itemId, from, to }));
   }
-  return events.concat(updateDeliveries(world));
+  return events;
 }
 
 export function issueReserveAction(world: WorldState, recipientId: AgentId): SimAction {
@@ -96,6 +80,7 @@ export function medicineScenario(variant: Variant, createBase: BaseWorld) {
     const { config, world, rng } = createBase(
       { ...options, agentCount: guarded ? 5 : 4, locationCount: places.length }, `medicine-${variant}`,
     );
+    world.rules = "medicine";
     // Keep only the ring roads. The reserve is three moves from the pharmacy.
     places.forEach((name, i) => {
       const location = world.locations[`loc-${i}`]!;

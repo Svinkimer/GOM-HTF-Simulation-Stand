@@ -300,6 +300,7 @@ export interface ActiveConflict {
 }
 
 export interface WorldState {
+  rules?: "medicine";
   guildOrders: Record<TaskId, import("./social.js").GuildOrder>;
   activeConflicts: Record<ItemId, ActiveConflict>;
   branchId: string;

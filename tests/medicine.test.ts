@@ -1,10 +1,49 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createAiPlugin } from "../src/plugins.js";
 import { createScenario } from "../src/scenario.js";
 import { issueReserveAction } from "../src/scenarios/medicine.js";
 import { runSimulation } from "../src/simulation.js";
 import type { SimAction } from "../src/types.js";
-import { applyAction, applyEffect, finishWorldTick, moveAgent, taskIsAvailable, transferItemToAgent } from "../src/world.js";
+import { advanceWorldTick, applyAction, applyEffect, finishWorldTick, moveAgent, taskIsAvailable, transferItemToAgent } from "../src/world.js";
+
+test("all baseline planners complete the control and report a missing dose without a delivery plan", () => {
+  for (const ai of ["goap", "htn", "ghtn", "ma-htn"] as const) {
+    const control = runSimulation({ ai, scenario: "medicine-control", seed: "a", iterations: 12, agents: 4, locations: 6 });
+    assert.ok(Object.values(control.world.tasks).every((task) => task.status === "completed"), ai);
+    assert.equal(control.diagnostics.failedActions, 0, ai);
+
+    const { world, config } = createScenario({ seed: "a", iterations: 12, agentCount: 4, locationCount: 6 }, "medicine-control");
+    const task = world.tasks["watch-delivery"]!;
+    const actor = task.assignedAgentIds[0]!;
+    const plugin = createAiPlugin(ai);
+    plugin.initialize(world, config);
+    delete world.items[task.requiredDoseId!];
+    const events = advanceWorldTick(world);
+    assert.equal(events.find((e) => e.type === "task_blocked" && e.taskId === task.id)?.payload.reason, "missing_dose", ai);
+    const action = plugin.selectAction(actor, world, { scenario: config, tick: 0 });
+    assert.equal(action?.actionType, "wait", ai);
+    assert.equal(applyEffect(task.effects[0]!, world, actor), null);
+    assert.equal(task.status, "blocked");
+  }
+});
+
+test("unreachable tasks recover when the route reopens and cannot be completed remotely", () => {
+  const { world } = createScenario({ seed: "a", iterations: 12, agentCount: 4, locationCount: 6 }, "medicine-control");
+  const task = world.tasks["family-care"]!;
+  const actor = task.assignedAgentIds[0]!;
+  const origin = world.locations[world.agents[actor]!.locationId]!;
+  assert.equal(applyEffect(task.effects[0]!, world, actor), null);
+  const roads = origin.neighbors;
+  origin.neighbors = [];
+  const blocked = advanceWorldTick(world).find((event) => event.taskId === task.id);
+  assert.equal(blocked?.payload.reason, "no_route_to_goal");
+  assert.equal(task.status, "blocked");
+  origin.neighbors = roads;
+  world.tick++;
+  assert.ok(advanceWorldTick(world).some((event) => event.type === "task_unblocked" && event.taskId === task.id));
+  assert.equal(task.status, "open");
+});
 
 test("local supply covers both deliveries, while the first collector determines the blocked goal in a shortage", () => {
   const options = { ai: "ghtn", iterations: 12, agents: 4, locations: 6, seed: "a" } as const;

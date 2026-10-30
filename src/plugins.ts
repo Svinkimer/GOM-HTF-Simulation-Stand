@@ -233,7 +233,7 @@ abstract class BasePlugin implements AiPlugin {
     };
   }
 
-  protected waitPlan(agentId: AgentId, context: PlanningContext): AiPlan {
+  protected waitPlan(agentId: AgentId, context: PlanningContext, world: WorldState): AiPlan {
     const action = makeAction({
       pluginId: this.id,
       agentId,
@@ -244,7 +244,7 @@ abstract class BasePlugin implements AiPlugin {
       taskType: "wait",
       cost: 0.2,
       narrativeRisk: 0,
-      effects: [{ kind: "addFact", fact: { key: `wait:${agentId}:${context.tick}`, weight: 0.1 } }],
+      effects: world.rules === "medicine" ? [] : [{ kind: "addFact", fact: { key: `wait:${agentId}:${context.tick}`, weight: 0.1 } }],
     });
     return this.createPlan(agentId, undefined, [action], context);
   }
@@ -281,7 +281,7 @@ class GoapPlugin extends BasePlugin {
     const world = worldSnapshot as WorldState;
     const agent = getAgent(world, agentId);
     const tasks = candidateTasksForAgent(agent, world).slice(0, this.constants.searchLimit);
-    if (tasks.length === 0) return this.waitPlan(agentId, context);
+    if (tasks.length === 0) return this.waitPlan(agentId, context, world);
 
     const candidates = tasks.map((task) => buildTaskPlan(this.id, this.architecture, agent, task, world, context, {
       style: "goap",
@@ -302,7 +302,7 @@ class HtnPlugin extends BasePlugin {
     const world = worldSnapshot as WorldState;
     const agent = getAgent(world, agentId);
     const task = agent.activeTasks.map((taskId) => world.tasks[taskId]).find((candidate) => candidate && taskIsAvailable(candidate, world, agent.id));
-    if (!task) return this.waitPlan(agentId, context);
+    if (!task) return this.waitPlan(agentId, context, world);
     return buildTaskPlan(this.id, this.architecture, agent, task, world, context, {
       style: "htn",
       includeCoordination: false,
@@ -320,7 +320,7 @@ class GhtnPlugin extends BasePlugin {
     const world = worldSnapshot as WorldState;
     const agent = getAgent(world, agentId);
     const tasks = candidateTasksForAgent(agent, world);
-    if (tasks.length === 0) return this.waitPlan(agentId, context);
+    if (tasks.length === 0) return this.waitPlan(agentId, context, world);
     const scored = tasks
       .map((task) => ({ task, score: task.priority + roleScore(agent, task) + urgencyScore(task, context.tick) }))
       .sort((a, b) => b.score - a.score);
@@ -341,7 +341,7 @@ class MaHtnPlugin extends BasePlugin {
     const world = worldSnapshot as WorldState;
     const agent = getAgent(world, agentId);
     const tasks = candidateTasksForAgent(agent, world);
-    if (tasks.length === 0) return this.waitPlan(agentId, context);
+    if (tasks.length === 0) return this.waitPlan(agentId, context, world);
     const groupTask = tasks.find((task) => task.assignedAgentIds.length > 1 || task.taskKind === "assignment");
     const task = groupTask ?? tasks[0]!;
     return buildTaskPlan(this.id, this.architecture, agent, task, world, context, {
@@ -373,12 +373,14 @@ function buildTaskPlan(
   let index = 0;
   let virtualLocation = agent.locationId;
   const targetItem = findItemForTask(task, world);
+  const medicine = world.rules === "medicine";
+  const coordinate = !medicine && options.includeCoordination;
   const roleMismatch = task.roleId ? !agent.roles.some((role) => role.id === task.roleId) : false;
   const baseRisk = roleMismatch && !options.preferRoleSafety ? 0.55 : roleMismatch ? 0.25 : 0.05;
   const baseInvolvedIds = task.assignedAgentIds.length > 0 ? task.assignedAgentIds : [agent.id];
-  const involvedIds = options.includeCoordination ? coordinatedInvolvedAgents(agent, task, world, baseInvolvedIds) : baseInvolvedIds;
+  const involvedIds = coordinate ? coordinatedInvolvedAgents(agent, task, world, baseInvolvedIds) : baseInvolvedIds;
 
-  if (options.includeCoordination && involvedIds.length > 1) {
+  if (coordinate && involvedIds.length > 1) {
     actions.push(makeAction({
       pluginId,
       agentId: agent.id,
@@ -398,7 +400,7 @@ function buildTaskPlan(
     }));
   }
 
-  if (targetItem && options.includeCoordination && taskRequiresItem(task)) {
+  if (targetItem && coordinate && taskRequiresItem(task)) {
     actions.push(makeAction({
       pluginId,
       agentId: agent.id,
@@ -420,7 +422,7 @@ function buildTaskPlan(
     }));
   }
 
-  if (options.style === "htn" || options.style === "ghtn") {
+  if (!medicine && (options.style === "htn" || options.style === "ghtn")) {
     actions.push(makeAction({
       pluginId,
       agentId: agent.id,
@@ -444,7 +446,7 @@ function buildTaskPlan(
       index = move.nextIndex;
       virtualLocation = targetItem.locationId;
     }
-    const riskyGoapTake = options.style === "goap" && (targetItem.state.reservedBy || agent.traits.includes("greedy") || roleMismatch);
+    const riskyGoapTake = !medicine && options.style === "goap" && (targetItem.state.reservedBy || agent.traits.includes("greedy") || roleMismatch);
     actions.push(makeAction({
       pluginId,
       agentId: agent.id,
@@ -456,13 +458,13 @@ function buildTaskPlan(
       taskType: task.taskType === "collect_resource" ? "collect_resource" : targetItem.affordances[0]?.taskType ?? "collect_resource",
       targetItemId: targetItem.id,
       semanticTags: [...task.semanticTags, ...targetItem.tags],
-      cost: riskyGoapTake ? 0.7 : 1.4,
+      cost: medicine ? 1 : riskyGoapTake ? 0.7 : 1.4,
       narrativeRisk: riskyGoapTake ? 0.7 : baseRisk,
       preconditions: [
         { kind: "agentAt", locationId: targetItem.locationId ?? virtualLocation },
         { kind: "itemAvailable", itemId: targetItem.id },
       ],
-      effects: [
+      effects: medicine ? [{ kind: "transferItemToAgent", itemId: targetItem.id }] : [
         { kind: "transferItemToAgent", itemId: targetItem.id },
         { kind: "addFact", fact: { key: `item:${targetItem.id}:${targetItem.singleUse ? "collected-for" : "used-for"}:${task.id}`, weight: 1.1 } },
       ],
@@ -508,13 +510,13 @@ function buildTaskPlan(
     taskType: task.taskType,
     targetAgentIds: involvedIds.filter((id) => id !== agent.id),
     semanticTags: task.semanticTags,
-    cost: completionCost(options.style, task),
+    cost: medicine ? 1 : completionCost(options.style, task),
     narrativeRisk: baseRisk,
     preconditions: completionPreconditions,
     effects: task.effects,
   }));
 
-  if (options.includeReportStep) {
+  if (!medicine && options.includeReportStep) {
     actions.push(makeAction({
       pluginId,
       agentId: agent.id,
