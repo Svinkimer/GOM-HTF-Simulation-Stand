@@ -15,6 +15,7 @@ import type {
   WorldEvent,
   WorldFact,
   WorldPredicate,
+  WorldSnapshot,
   WorldState,
 } from "./types.js";
 
@@ -113,13 +114,21 @@ function completionError(world: WorldState, task: SimTask, actor: AgentId, compl
   }
 }
 
+export function canCollectAt(world: WorldSnapshot, agentId: AgentId, locationId: LocationId): boolean {
+  const agent = world.agents[agentId];
+  const location = world.locations[locationId];
+  return !!agent && !!location && location.access.every((rule) =>
+    (!rule.requiredRole || agent.roles.some((role) => role.id === rule.requiredRole)) &&
+    (!rule.requiredSkill || agent.skills.includes(rule.requiredSkill)));
+}
+
 function canTransferDose(world: WorldState, item: Item, from: AgentId, to: AgentId): boolean {
   const actor = world.agents[from];
   if (!actor || world.agents[to]?.locationId !== actor.locationId) return false;
   if (!isPredicateSatisfied({ kind: "itemAvailable", itemId: item.id }, world, from)) return false;
   return item.ownerId
     ? from !== to && actor.inventory.includes(item.id)
-    : from === to && item.locationId === actor.locationId;
+    : from === to && item.locationId === actor.locationId && canCollectAt(world, from, actor.locationId);
 }
 
 function doseActionError(action: SimAction, world: WorldState): string | undefined {
@@ -155,6 +164,12 @@ function doseActionError(action: SimAction, world: WorldState): string | undefin
   }
 }
 
+export function canIssueReserve(world: WorldSnapshot, agentId: AgentId, itemId: ItemId): boolean {
+  const keeper = world.agents[agentId];
+  return !!keeper && keeper.roles.some((role) => role.id === "storekeeper") && keeper.locationId === "loc-3" &&
+    itemId === "dose-2" && world.items[itemId]?.ownerId === agentId && keeper.inventory.includes(itemId);
+}
+
 // Validate the actual effect even if a planner omitted its preconditions.
 function allowedMedicineAction(action: SimAction, world: WorldState): boolean {
   const agent = world.agents[action.agentId];
@@ -163,9 +178,8 @@ function allowedMedicineAction(action: SimAction, world: WorldState): boolean {
   const [effect] = action.effects;
   if (!effect || action.effects.length !== 1) return false;
   if (action.actionType === "trade") {
-    return agent.roles.some((role) => role.id === "storekeeper") && agent.locationId === "loc-3" &&
-      effect.kind === "transferItemToAgent" && effect.itemId === "dose-2" &&
-      !!effect.agentId && effect.agentId === action.targetAgentIds[0] && world.items[effect.itemId]?.ownerId === agent.id;
+    return effect.kind === "transferItemToAgent" && canIssueReserve(world, agent.id, effect.itemId) &&
+      !!effect.agentId && effect.agentId === action.targetAgentIds[0];
   }
   const task = action.taskId && world.tasks[action.taskId];
   if (!task) return false;
@@ -417,6 +431,7 @@ export function medicineObstacle(task: SimTask, world: WorldState, agentId: Agen
       if (!agent.inventory.includes(dose.id)) return "missing_dose";
     } else {
       if (!dose.locationId || shortestPath(world, from, dose.locationId).at(-1) !== dose.locationId) return "no_route_to_dose";
+      if (!canCollectAt(world, agentId, dose.locationId)) return "pickup_restricted";
       from = dose.locationId;
     }
   }
@@ -427,6 +442,7 @@ export function medicineObstacle(task: SimTask, world: WorldState, agentId: Agen
 export function blockedStep(reason: string): string {
   switch (reason) {
     case "missing_dose":
+    case "pickup_restricted":
     case "dose_unavailable": return "collect";
     case "no_route_to_dose": return "move_to_dose";
     case "no_route_to_goal": return "move_to_goal";
