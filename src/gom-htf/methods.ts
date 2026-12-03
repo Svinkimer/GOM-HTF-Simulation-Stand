@@ -20,6 +20,7 @@ export interface MethodNode {
   reason?: string;
   locationId?: LocationId;
   itemId?: ItemId;
+  recipientId?: AgentId;
   action?: ActionType;
 }
 
@@ -94,10 +95,11 @@ export function acquireDose(world: WorldSnapshot, actor: AgentId, id: ItemId, li
   const present: WorldPredicate = { kind: "agentAt", agentId: actor, locationId };
   if (keeper) {
     if (!canIssueReserve(world, keeper.id, id)) return reject("dose_unavailable");
-    steps.push(step("issue", keeper.id, limits, "trade", locationId, 1, [
+    const issue = step("issue", keeper.id, limits, "trade", locationId, 1, [
       present, { kind: "agentAt", agentId: keeper.id, locationId },
       { kind: "hasItem", agentId: keeper.id, itemId: id },
-    ], id));
+    ], id);
+    steps.push({ ...issue, recipientId: actor });
   } else {
     if (!canCollectAt(world, actor, locationId)) return reject("pickup_restricted");
     steps.push(step("collect", actor, limits, "collect", locationId, 1,

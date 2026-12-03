@@ -1,0 +1,128 @@
+import type { MethodConstraints, MethodNode } from "../gom-htf/methods.js";
+import { issueReserveAction } from "../scenarios/medicine.js";
+import type { AgentId, SimAction, TaskId, WorldPredicate, WorldSnapshot, WorldState } from "../types.js";
+import { applyAction, canApplyAction, canIssueReserve, isPredicateSatisfied } from "../world.js";
+
+export interface SearchTask {
+  actor: AgentId;
+  taskId: TaskId;
+  goal: WorldPredicate;
+  constraints: MethodConstraints;
+}
+
+export interface SearchState {
+  world: WorldState;
+  task: SearchTask;
+  entrySatisfied: boolean;
+}
+
+export function searchTaskForStep(taskId: TaskId, step: MethodNode): SearchTask {
+  const { actor, constraints, action, locationId, itemId, recipientId } = step;
+  if (!step.feasible) throw new Error(`Infeasible step: ${step.reason}`);
+  let goal: WorldPredicate;
+  if (action === "move" && locationId) {
+    goal = { kind: "agentAt", locationId };
+  } else if (action === "collect" && itemId) {
+    goal = { kind: "hasItem", agentId: actor, itemId };
+  } else if (action === "trade" && recipientId && itemId) {
+    goal = { kind: "hasItem", agentId: recipientId, itemId };
+  } else if (action === "complete") {
+    goal = { kind: "taskStatus", taskId, status: "completed" };
+  } else {
+    throw new Error(`Expected a primitive medicine step: ${step.name}`);
+  }
+  return { actor, taskId, goal, constraints };
+}
+
+// Keep the event counter for deterministic references, but never copy the simulation log.
+function copyWorld(world: WorldSnapshot): WorldState {
+  return structuredClone({ ...world, events: [] });
+}
+
+function holds(world: WorldSnapshot, actor: AgentId, predicates: readonly WorldPredicate[]): boolean {
+  return predicates.every((predicate) => isPredicateSatisfied(predicate, world, actor));
+}
+
+export function createSearchState(world: WorldSnapshot, task: SearchTask): SearchState {
+  // Entry conditions such as the starting location need not hold after the first move.
+  const entrySatisfied = holds(world, task.actor, task.constraints.preconditions);
+  return { world: copyWorld(world), task: structuredClone(task), entrySatisfied };
+}
+
+export function goalReached({ world, task, entrySatisfied }: SearchState): boolean {
+  return entrySatisfied && holds(world, task.actor, task.constraints.protectedFacts) &&
+    isPredicateSatisfied(task.goal, world, task.actor);
+}
+
+function withinLimits(state: SearchState, action: SimAction): boolean {
+  const { world, task, entrySatisfied } = state;
+  const { actor, taskId, constraints, goal } = task;
+  if (!entrySatisfied || action.agentId !== actor || !constraints.allowedActions.includes(action.actionType)) return false;
+  if (constraints.deadlineTick !== undefined && world.tick > constraints.deadlineTick) return false;
+  if (!holds(world, actor, constraints.protectedFacts)) return false;
+  if (action.actionType === "trade") {
+    if (goal.kind !== "hasItem" || goal.agentId !== action.targetAgentIds[0] || goal.itemId !== action.targetItemId) return false;
+  } else if (action.taskId !== taskId || !["move", "collect", "complete"].includes(action.actionType)) return false;
+  if (action.actionType === "collect" && goal.kind === "hasItem" && goal.itemId !== action.targetItemId) return false;
+  for (const effect of action.effects) {
+    const item = effect.kind === "completeTask" ? world.tasks[effect.taskId]?.requiredDoseId
+      : "itemId" in effect ? effect.itemId : undefined;
+    if (item && constraints.protectedItems.includes(item)) return false;
+  }
+  return true;
+}
+
+export function candidateActions(state: SearchState): SimAction[] {
+  const { world, task: { actor, taskId, goal, constraints } } = state;
+  const agent = world.agents[actor];
+  if (!agent || goalReached(state)) return [];
+  const task = world.tasks[taskId];
+  const actions: SimAction[] = [];
+  const base = {
+    agentId: actor, taskId, targetAgentIds: [], semanticTags: [], cost: 1,
+    narrativeRisk: 0, expectedLiterals: [], preconditions: [],
+  };
+  const prefix = `gom-htf-${world.tick}-${actor}-${taskId}`;
+  if (constraints.allowedActions.includes("move")) {
+    const neighbors = world.locations[agent.locationId]!.neighbors.map((edge) => edge.to).sort();
+    for (const to of neighbors) {
+      actions.push({
+        ...base, id: `${prefix}-move-${to}`, name: `Move to ${to}`, actionType: "move", taskType: "move",
+        targetLocationId: to, preconditions: [{ kind: "agentAt", locationId: agent.locationId }],
+        effects: [{ kind: "moveAgent", to }],
+      });
+    }
+  }
+  const itemId = task?.requiredDoseId;
+  if (itemId && constraints.allowedActions.includes("collect")) {
+    actions.push({
+      ...base, id: `${prefix}-collect`, name: `Collect ${itemId}`, actionType: "collect", taskType: "collect_resource",
+      targetItemId: itemId, effects: [{ kind: "transferItemToAgent", itemId }],
+    });
+  }
+  if (constraints.allowedActions.includes("trade") && goal.kind === "hasItem" && goal.agentId &&
+      goal.itemId && canIssueReserve(world, actor, goal.itemId)) {
+    actions.push(issueReserveAction(world, goal.agentId));
+  }
+  if (task && constraints.allowedActions.includes("complete")) {
+    actions.push({
+      ...base, id: `${prefix}-complete`, name: `Complete ${task.name}`, actionType: "complete", taskType: task.taskType,
+      effects: [{ kind: "completeTask", taskId }],
+    });
+  }
+  // A protected fact can be lost even when the action itself is legal.
+  return actions.filter((action) => constraints.protectedFacts.length
+    ? transition(state, action) !== null
+    : withinLimits(state, action) && canApplyAction(action, world).ok);
+}
+
+// One local step costs one tick. No other NPC turns or future scenario events are predicted.
+export function transition(state: SearchState, action: SimAction): SearchState | null {
+  if (!withinLimits(state, action)) return null;
+  const world = copyWorld(state.world);
+  const result = applyAction(action, world);
+  if (!result.success || !holds(world, state.task.actor, state.task.constraints.protectedFacts)) return null;
+  world.events.length = 0;
+  world.tick++;
+  return { ...state, world };
+}
