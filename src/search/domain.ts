@@ -72,7 +72,8 @@ function withinLimits(state: SearchState, action: SimAction): boolean {
   return true;
 }
 
-export function candidateActions(state: SearchState): SimAction[] {
+// Enumerate before validation so the solver can count rejected actions too.
+export function actionOptions(state: SearchState): SimAction[] {
   const { world, task: { actor, taskId, goal, constraints } } = state;
   const agent = world.agents[actor];
   if (!agent || goalReached(state)) return [];
@@ -110,10 +111,14 @@ export function candidateActions(state: SearchState): SimAction[] {
       effects: [{ kind: "completeTask", taskId }],
     });
   }
+  return actions;
+}
+
+export function candidateActions(state: SearchState): SimAction[] {
   // A protected fact can be lost even when the action itself is legal.
-  return actions.filter((action) => constraints.protectedFacts.length
+  return actionOptions(state).filter((action) => state.task.constraints.protectedFacts.length
     ? transition(state, action) !== null
-    : withinLimits(state, action) && canApplyAction(action, world).ok);
+    : withinLimits(state, action) && canApplyAction(action, state.world).ok);
 }
 
 // One local step costs one tick. No other NPC turns or future scenario events are predicted.
