@@ -35,13 +35,17 @@ test("GOM-HTF repeats a delivery and reports unavailable goals without counting 
   assert.ok(shortage.diagnostics.selections.some((s) => !s.planId && s.refusal?.reason === "missing_dose"));
 });
 
-test("CLI parser accepts plugin and simulation options", () => {
-  const options = parseArgs(["--ai=MA_HTN", "--iterations=12", "--agents=7", "--locations=5", "--seed=abc"]);
-  assert.equal(options.ai, "ma-htn");
-  assert.equal(options.iterations, 12);
-  assert.equal(options.agents, 7);
-  assert.equal(options.locations, 5);
-  assert.equal(options.seed, "abc");
+test("CLI separates simulation options from output flags", () => {
+  const { simulation, json, quiet, verbose } = parseCliArgs([
+    "--ai=MA_HTN", "--iterations=12", "--agents=7", "--locations=5", "--seed=abc", "--json", "--verbose",
+  ]);
+  assert.equal(simulation.ai, "ma-htn");
+  assert.equal(simulation.iterations, 12);
+  assert.equal(simulation.agents, 7);
+  assert.equal(simulation.locations, 5);
+  assert.equal(simulation.seed, "abc");
+  assert.ok(json && quiet && verbose);
+  assert.ok(parseCliArgs(["--no-progress"]).quiet);
   assert.equal(normalizePluginId("gomhtf"), "gom-htf");
 });
 
@@ -60,29 +64,24 @@ test("scenario selection preserves the default sandbox and isolates static runs"
   assert.throws(() => runSimulation(parseArgs([...args, "--scenario=missing"])), /Unknown scenario "missing"/);
 });
 
-test("CLI parser exposes progress-related flags separately from simulation options", () => {
-  const options = parseCliArgs(["--ai=goap", "--iterations=5", "--json", "--verbose"]);
-  assert.equal(options.simulation.ai, "goap");
-  assert.equal(options.simulation.iterations, 5);
-  assert.equal(options.json, true);
-  assert.equal(options.quiet, true);
-  assert.equal(options.verbose, true);
-
-  const quiet = parseCliArgs(["--no-progress"]);
-  assert.equal(quiet.quiet, true);
-});
-
 for (const ai of implementedPlugins) {
-  test(`simulation runs and produces benchmark metrics with ${ai}`, () => {
-    const result = runSimulation({ ai, iterations: 24, agents: 9, locations: 6, seed: "test-seed" });
+  test(`${ai} produces valid metrics and repeats the simulation with a fixed seed`, () => {
+    const options = { ai, iterations: 12, agents: 9, locations: 6, seed: "test-seed" };
+    const result = runSimulation(options);
     assert.equal(result.pluginId, ai);
-    assert.equal(result.config.iterations, 24);
+    assert.equal(result.config.iterations, options.iterations);
     assert.ok(result.diagnostics.plansBuilt > 0);
     assert.ok(result.diagnostics.actionsSelected > 0);
     assert.ok(result.actionResults.length > 0);
     assert.ok(result.metrics.plansAnalyzed > 0);
     assert.ok(result.metrics.worldEvents > 0);
     assertFiniteMetrics(result.metrics);
+
+    const repeat = runSimulation(options);
+    assert.deepEqual(repeat.world.events, result.world.events);
+    assert.deepEqual(repeat.actionResults, result.actionResults);
+    assert.equal(repeat.metrics.completedTaskRatio, result.metrics.completedTaskRatio);
+    assert.equal(repeat.metrics.averageQuestDistance, result.metrics.averageQuestDistance);
   });
 }
 
@@ -109,16 +108,6 @@ test("long simulations do not collapse into late all-wait behavior", () => {
     assert.ok(lateWaitActions.length / lateActions.length < 0.15, `${ai} should keep producing real late-run work`);
     assert.ok(lateNonWaitTaskTypes.size >= 6, `${ai} should keep late-run task choices diverse`);
   }
-});
-
-test("simulation is deterministic for structural outputs with a fixed seed", () => {
-  const first = runSimulation({ ai: "ghtn", iterations: 18, agents: 7, locations: 5, seed: "stable" });
-  const second = runSimulation({ ai: "ghtn", iterations: 18, agents: 7, locations: 5, seed: "stable" });
-  const firstEvents = first.world.events.map((event) => `${event.tick}:${event.type}:${event.agentId ?? ""}:${event.taskId ?? ""}`);
-  const secondEvents = second.world.events.map((event) => `${event.tick}:${event.type}:${event.agentId ?? ""}:${event.taskId ?? ""}`);
-  assert.deepEqual(firstEvents, secondEvents);
-  assert.equal(first.metrics.completedTaskRatio, second.metrics.completedTaskRatio);
-  assert.equal(first.metrics.averageQuestDistance, second.metrics.averageQuestDistance);
 });
 
 test("simulation reports start, action, tick, and done progress events", () => {
