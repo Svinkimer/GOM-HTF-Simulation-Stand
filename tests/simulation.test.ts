@@ -7,16 +7,32 @@ import { applyAction } from "../src/world.js";
 import { runSimulation } from "../src/simulation.js";
 import type { AiPluginId, BenchmarkMetrics, SimulationProgress } from "../src/types.js";
 
-const implementedPlugins: AiPluginId[] = ["scripted", "goap", "htn", "ghtn", "ma-htn"];
+const implementedPlugins: AiPluginId[] = ["scripted", "goap", "htn", "ghtn", "ma-htn", "gom-htf"];
 
-test("registry exposes implemented AI plugins and a disabled GOM-HTF placeholder", () => {
+test("registry exposes all six AI plugins", () => {
   const plugins = listAiPlugins();
   assert.deepEqual(
     plugins.filter((plugin) => plugin.implemented).map((plugin) => plugin.id).sort(),
     [...implementedPlugins].sort(),
   );
-  assert.equal(plugins.find((plugin) => plugin.id === "gom-htf")?.implemented, false);
-  assert.throws(() => createAiPlugin("gom-htf"), /not implemented/);
+  assert.equal(createAiPlugin("gom-htf").architecture, "GOM_HTF");
+});
+
+test("GOM-HTF repeats a delivery and reports unavailable goals without counting idle turns", () => {
+  const options = { ai: "gom-htf", scenario: "medicine-control", seed: "a", iterations: 18, agents: 4, locations: 6 } as const;
+  const { world, diagnostics } = runSimulation(options);
+  assert.deepEqual(world.events, runSimulation(options).world.events);
+  assert.equal(world.guildOrders["guild-delivery"]?.status, "fulfilled");
+  const delivery = diagnostics.plans.find((plan) => plan.goalTaskId === "guild-delivery");
+  assert.deepEqual(delivery?.actions.map((action) => action.actionType), ["move", "collect", "move", "complete"]);
+  assert.equal(delivery?.planning?.methods[0]?.name, "deliver_medicine");
+  assert.ok(delivery?.planning?.searches.some((search) => search.status === "found"));
+  assert.equal(diagnostics.plansBuilt, diagnostics.plans.length);
+  assert.ok(diagnostics.plans.every((plan) => plan.actions.some((action) => action.actionType !== "wait")));
+  assert.ok(diagnostics.selections.some((s) => !s.planId && s.refusal?.reason === "no_active_goal"));
+
+  const shortage = runSimulation({ ...options, scenario: "medicine-shortage" });
+  assert.ok(shortage.diagnostics.selections.some((s) => !s.planId && s.refusal?.reason === "missing_dose"));
 });
 
 test("CLI parser accepts plugin and simulation options", () => {

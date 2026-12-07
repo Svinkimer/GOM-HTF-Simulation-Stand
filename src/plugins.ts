@@ -1,4 +1,7 @@
 import { performance } from "node:perf_hooks";
+import { rankGoals } from "./gom-htf/goals.js";
+import { createIntentions, recordIntentionResult, selectIntentionAction, type IntentionState } from "./gom-htf/intentions.js";
+import { planGoal, type PlanningTrace } from "./gom-htf/planner.js";
 import type {
   ActionResult,
   Agent,
@@ -95,8 +98,9 @@ export const pluginRegistry: Record<AiPluginId, PluginRegistration> = {
   "gom-htf": {
     id: "gom-htf",
     architecture: "GOM_HTF",
-    implemented: false,
-    description: "Placeholder for the future Goal-Oriented Multiagent Hierarchical Task Forest.",
+    implemented: true,
+    description: "Concurrent role intentions, hierarchical methods and breadth-first action search.",
+    create: () => new GomHtfPlugin(),
   },
 };
 
@@ -126,6 +130,7 @@ abstract class BasePlugin implements AiPlugin {
   readonly constants: PluginConstants = defaultConstants;
 
   protected planCache = new Map<AgentId, AiPlan>();
+  private attempts = 0;
   protected diagnostics: PluginDiagnostics;
 
   constructor() {
@@ -134,6 +139,7 @@ abstract class BasePlugin implements AiPlugin {
 
   initialize(world: WorldState): PluginInitResult {
     this.planCache.clear();
+    this.attempts = 0;
     this.diagnostics = this.createDiagnostics();
     for (const agent of Object.values(world.agents)) {
       agent.pluginData[this.id] = { initialized: true };
@@ -156,16 +162,33 @@ abstract class BasePlugin implements AiPlugin {
 
   abstract buildPlan(agentId: AgentId, world: WorldSnapshot, context: PlanningContext): AiPlan;
 
+  protected buildForTurn(agentId: AgentId, world: WorldSnapshot, context: PlanningContext): AiPlan {
+    return this.buildPlan(agentId, world, context);
+  }
+
+  protected reusePlan(plan: AiPlan, world: WorldSnapshot): boolean {
+    return plan.actions.length > 0 && this.isPlanStillUsable(plan, world);
+  }
+
   selectAction(agentId: AgentId, world: WorldSnapshot, context: PlanningContext): SimAction | null {
     const start = performance.now();
-    const mutableWorld = world as WorldState;
     let plan = this.planCache.get(agentId);
     let newPlan: AiPlan | undefined;
     let buildMs: number | undefined;
-    if (!plan || plan.actions.length === 0 || !this.isPlanStillUsable(plan, mutableWorld)) {
+    if (!plan || !this.reusePlan(plan, world)) {
       const buildStart = performance.now();
-      const built = this.buildPlan(agentId, world, context);
+      const built = this.buildForTurn(agentId, world, context);
       buildMs = performance.now() - buildStart;
+      this.attempts++;
+      if (!built.actions.length) {
+        this.planCache.delete(agentId);
+        this.diagnostics.selections.push({
+          agentId, tick: context.tick, actionType: null, cache: "miss", attemptId: this.attempts,
+          buildMs, refusal: built.planning,
+        });
+        this.diagnostics.reactionTimesMs.push(performance.now() - start);
+        return null;
+      }
       this.diagnostics.plansBuilt += 1;
       built.actions.forEach((action, stepIndex) => {
         action.planId = built.id;
@@ -185,7 +208,7 @@ abstract class BasePlugin implements AiPlugin {
     const selection = { agentId, tick: context.tick, planId: plan.id, actionType: action?.actionType ?? null };
     this.diagnostics.selections.push(buildMs === undefined
       ? { ...selection, cache: "hit" }
-      : { ...selection, cache: "miss", attemptId: this.diagnostics.plansBuilt, buildMs });
+      : { ...selection, cache: "miss", attemptId: this.attempts, buildMs });
     if (newPlan) context.onPlanBuilt?.(newPlan);
     return action;
   }
@@ -283,6 +306,67 @@ abstract class BasePlugin implements AiPlugin {
       conflictsResolved: 0,
       notes: [],
     };
+  }
+}
+
+class GomHtfPlugin extends BasePlugin {
+  readonly id = "gom-htf" as const;
+  readonly architecture = "GOM_HTF" as const;
+  private intentions = new Map<AgentId, IntentionState>();
+
+  initialize(world: WorldState): PluginInitResult {
+    this.intentions.clear();
+    return super.initialize(world);
+  }
+
+  selectAction(agentId: AgentId, world: WorldSnapshot, context: PlanningContext): SimAction | null {
+    const state = this.intentions.get(agentId);
+    if (state?.pending || state?.lastActionTick === world.tick) return null;
+    return super.selectAction(agentId, world, context);
+  }
+
+  protected reusePlan(plan: AiPlan, world: WorldSnapshot): boolean {
+    if (!super.reusePlan(plan, world) || rankGoals(world, plan.agentId).selectedTaskId !== plan.goalTaskId) return false;
+    const state = this.intentions.get(plan.agentId)!;
+    return !!selectIntentionAction(state, world, ({ goal }) =>
+      goal.taskId === plan.goalTaskId ? plan.actions[0]! : null);
+  }
+
+  buildPlan(agentId: AgentId, world: WorldSnapshot, context: PlanningContext): AiPlan {
+    const state = structuredClone(this.intentions.get(agentId) ?? createIntentions(agentId));
+    return this.planIntention(state, world, context);
+  }
+
+  protected buildForTurn(agentId: AgentId, world: WorldSnapshot, context: PlanningContext): AiPlan {
+    const state = this.intentions.get(agentId) ?? createIntentions(agentId);
+    this.intentions.set(agentId, state);
+    return this.planIntention(state, world, context);
+  }
+
+  private planIntention(state: IntentionState, world: WorldSnapshot, context: PlanningContext): AiPlan {
+    const { agentId } = state;
+    const trace: PlanningTrace = { goals: [], methods: [], searches: [], rejected: [] };
+    let actions: SimAction[] = [];
+    const selected = selectIntentionAction(state, world, (intention, protectedItems) => {
+      actions = planGoal(world, agentId, intention.goal, protectedItems, trace);
+      return actions[0] ?? null;
+    });
+    for (const intention of Object.values(state.intentions)) {
+      if (intention.status === "completed" || intention.status === "failed") continue;
+      trace.goals.push(intention.goal);
+      const { taskId } = intention.goal;
+      if (intention.reason && !trace.rejected.some((r) => r.taskId === taskId)) {
+        trace.rejected.push({ taskId, reason: intention.reason });
+      }
+    }
+    if (!selected) trace.reason = trace.rejected[0]?.reason ?? "no_active_goal";
+    const task = selected?.taskId ? world.tasks[selected.taskId] : undefined;
+    return { ...this.createPlan(agentId, task, selected ? actions : [], context), planning: trace };
+  }
+
+  onActionResult(result: ActionResult): void {
+    super.onActionResult(result);
+    recordIntentionResult(this.intentions.get(result.action.agentId)!, result);
   }
 }
 

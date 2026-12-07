@@ -97,6 +97,7 @@ function printHelp(): void {
 
 Usage:
   npm run simulate -- --ai=goap --iterations=250 --agents=40 --locations=12 --seed=nir-semester-2
+  npm run simulate -- --ai=gom-htf --scenario=medicine-control --iterations=18 --seed=a --json
 
 Options:
   --ai=NAME                  ${listAiPlugins().filter((plugin) => plugin.implemented).map((plugin) => plugin.id).join(" | ")}

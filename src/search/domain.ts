@@ -1,7 +1,7 @@
 import type { MethodConstraints, MethodNode } from "../gom-htf/methods.js";
 import { issueReserveAction } from "../scenarios/medicine.js";
 import type { AgentId, SimAction, TaskId, WorldPredicate, WorldSnapshot, WorldState } from "../types.js";
-import { applyAction, canApplyAction, canIssueReserve, isPredicateSatisfied } from "../world.js";
+import { applyAction, canApplyAction, canIssueReserve, findItemForTask, isPredicateSatisfied, taskRequiresItem } from "../world.js";
 
 export interface SearchTask {
   actor: AgentId;
@@ -29,7 +29,7 @@ export function searchTaskForStep(taskId: TaskId, step: MethodNode): SearchTask 
   } else if (action === "complete") {
     goal = { kind: "taskStatus", taskId, status: "completed" };
   } else {
-    throw new Error(`Expected a primitive medicine step: ${step.name}`);
+    throw new Error(`Expected a primitive step: ${step.name}`);
   }
   return { actor, taskId, goal, constraints };
 }
@@ -94,11 +94,13 @@ export function actionOptions(state: SearchState): SimAction[] {
       });
     }
   }
-  const itemId = task?.requiredDoseId;
+  const itemId = task && taskRequiresItem(task) ? findItemForTask(task, world)?.id : undefined;
   if (itemId && constraints.allowedActions.includes("collect")) {
     actions.push({
       ...base, id: `${prefix}-collect`, name: `Collect ${itemId}`, actionType: "collect", taskType: "collect_resource",
       targetItemId: itemId, effects: [{ kind: "transferItemToAgent", itemId }],
+      preconditions: [{ kind: "agentAt", locationId: world.items[itemId]!.locationId ?? agent.locationId },
+        { kind: "itemAvailable", itemId }],
     });
   }
   if (constraints.allowedActions.includes("trade") && goal.kind === "hasItem" && goal.agentId &&
@@ -106,9 +108,13 @@ export function actionOptions(state: SearchState): SimAction[] {
     actions.push(issueReserveAction(world, goal.agentId));
   }
   if (task && constraints.allowedActions.includes("complete")) {
+    const preconditions: WorldPredicate[] = [{ kind: "taskStatus", taskId, status: "open" }];
+    if (task.targetLocationId) preconditions.push({ kind: "agentAt", locationId: task.targetLocationId });
+    if (itemId) preconditions.push({ kind: "hasItem", itemId });
     actions.push({
       ...base, id: `${prefix}-complete`, name: `Complete ${task.name}`, actionType: "complete", taskType: task.taskType,
-      effects: [{ kind: "completeTask", taskId }],
+      preconditions,
+      effects: structuredClone(task.effects),
     });
   }
   return actions;

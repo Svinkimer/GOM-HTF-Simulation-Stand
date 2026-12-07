@@ -1,5 +1,5 @@
 import type { ActionResult, AgentId, ItemId, SimAction, TaskId, WorldSnapshot } from "../types.js";
-import { canApplyAction } from "../world.js";
+import { canApplyAction, medicineObstacle } from "../world.js";
 import { rankGoals, type RankedGoal } from "./goals.js";
 
 export interface Intention {
@@ -34,7 +34,8 @@ function refresh(state: IntentionState, world: WorldSnapshot): Intention[] {
     const intention = state.intentions[goal.taskId] ??= { goal, status: "ready", completedSteps: [] };
     intention.goal = goal;
     intention.status = goal.available ? "ready" : "blocked";
-    intention.reason = goal.available ? undefined : "task_unavailable";
+    intention.reason = goal.available ? undefined :
+      (world.rules === "medicine" && medicineObstacle(world.tasks[goal.taskId]!, world, state.agentId)) || "task_unavailable";
     // A promise belongs to this NPC's intentions, not to the world's item reservations.
     if (goal.source === "guild") intention.promisedItemId = world.guildOrders[goal.taskId]!.doseId;
     return intention;

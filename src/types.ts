@@ -209,6 +209,7 @@ export interface SimAction extends PlanStepRef {
 }
 
 export interface AiPlan {
+  planning?: import("./gom-htf/planner.js").PlanningTrace;
   id: string;
   agentId: AgentId;
   architecture: AiArchitecture;
@@ -241,7 +242,8 @@ export interface PlanningContext {
 export type ActionSelection = {
   agentId: AgentId;
   tick: number;
-  planId: string;
+  planId?: string;
+  refusal?: import("./gom-htf/planner.js").PlanningTrace;
   actionType: ActionType | null;
 } & (
   | { cache: "hit" }

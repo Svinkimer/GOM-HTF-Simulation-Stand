@@ -1,5 +1,5 @@
 import type { ActionType, AgentId, ItemId, LocationId, RoleId, TaskId, WorldPredicate, WorldSnapshot } from "../types.js";
-import { canCollectAt, canIssueReserve, isPredicateSatisfied, shortestPath } from "../world.js";
+import { canCollectAt, canIssueReserve, findItemForTask, isPredicateSatisfied, shortestPath, taskRequiresItem } from "../world.js";
 import type { RankedGoal } from "./goals.js";
 
 export interface MethodConstraints {
@@ -75,10 +75,18 @@ function protectedDose(limits: MethodConstraints, id: ItemId) {
 
 // The warehouse counter is independent of permission to take stock off the shelf.
 export function acquireDose(world: WorldSnapshot, actor: AgentId, id: ItemId, limits: MethodConstraints): MethodNode {
+  const item = world.items[id];
+  if (!item?.singleUse || item.quantity !== 1 || !world.agents[actor]) {
+    return { ...node("acquire", actor, limits, [], "missing_dose"), itemId: id };
+  }
+  return acquireItem(world, actor, id, limits);
+}
+
+function acquireItem(world: WorldSnapshot, actor: AgentId, id: ItemId, limits: MethodConstraints): MethodNode {
   const agent = world.agents[actor];
   const item = world.items[id];
   const reject = (reason: string) => ({ ...node("acquire", actor, limits, [], reason), itemId: id });
-  if (!agent || !item?.singleUse || item.quantity !== 1) return reject("missing_dose");
+  if (!agent || !item) return reject("missing_item");
   if (!conditionsHold(world, actor, limits)) return reject("precondition");
   if (protectedDose(limits, id)) return reject("item_promised");
   if (item.ownerId === actor && agent.inventory.includes(id)) {
@@ -124,7 +132,8 @@ export function decomposeGoal(
     allowedActions: actions.filter((action) => !options.allowedActions || options.allowedActions.includes(action)),
     deadlineTick: Number.isFinite(deadline) ? deadline : undefined,
   };
-  const method = goal.source === "family" ? "family_care" : "deliver_medicine";
+  const method = world.rules !== "medicine" ? "perform_task"
+    : goal.source === "family" ? "family_care" : "deliver_medicine";
   const trace = (children: MethodNode[], reason?: string): MethodTrace => {
     const result = {
       tick: world.tick, roleId: goal.roleId, taskId: goal.taskId,
@@ -147,15 +156,19 @@ export function decomposeGoal(
   let from = agent.locationId;
   const to = task.targetLocationId;
   const finish: WorldPredicate[] = [{ kind: "agentAt", agentId: actor, locationId: to }];
-  if (task.requiredDoseId) {
-    const acquisition = acquireDose(world, actor, task.requiredDoseId, limits);
+  const itemId = task.requiredDoseId ?? (taskRequiresItem(task) ? findItemForTask(task, world)?.id : undefined);
+  if (itemId) {
+    const acquire = task.requiredDoseId ? acquireDose : acquireItem;
+    const acquisition = acquire(world, actor, itemId, limits);
     steps.push(acquisition);
     if (!acquisition.feasible) return trace(steps);
     from = acquisition.locationId!;
-    finish.push({ kind: "hasItem", agentId: actor, itemId: task.requiredDoseId });
+    finish.push({ kind: "hasItem", agentId: actor, itemId });
   } else if (method === "deliver_medicine") return trace([], "missing_dose");
+  else if (taskRequiresItem(task)) return trace([], "missing_item");
   if (task.status === "blocked") return trace(steps, "task_blocked");
   steps.push(...travel(world, actor, limits, from, to));
-  steps.push(step(method === "family_care" ? "care" : "deliver", actor, limits, "complete", to, 1, finish, task.requiredDoseId));
+  const name = method === "perform_task" ? "complete" : method === "family_care" ? "care" : "deliver";
+  steps.push(step(name, actor, limits, "complete", to, 1, finish, itemId));
   return trace(steps);
 }
