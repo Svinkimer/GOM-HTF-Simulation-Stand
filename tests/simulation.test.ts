@@ -32,7 +32,7 @@ test("GOM-HTF repeats a delivery and reports unavailable goals without counting 
   assert.ok(diagnostics.selections.some((s) => !s.planId && s.refusal?.reason === "no_active_goal"));
 
   const shortage = runSimulation({ ...options, scenario: "medicine-shortage" });
-  assert.ok(shortage.diagnostics.selections.some((s) => !s.planId && s.refusal?.reason === "missing_dose"));
+  assert.equal(shortage.diagnostics.selections.filter((s) => !s.planId && s.refusal?.reason === "missing_dose").length, 1);
 });
 
 test("CLI separates simulation options from output flags", () => {

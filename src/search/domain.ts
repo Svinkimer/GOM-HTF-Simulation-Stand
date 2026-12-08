@@ -98,7 +98,8 @@ export function actionOptions(state: SearchState): SimAction[] {
   if (itemId && constraints.allowedActions.includes("collect")) {
     actions.push({
       ...base, id: `${prefix}-collect`, name: `Collect ${itemId}`, actionType: "collect", taskType: "collect_resource",
-      targetItemId: itemId, effects: [{ kind: "transferItemToAgent", itemId }],
+      targetItemId: itemId, targetLocationId: world.items[itemId]!.locationId,
+      effects: [{ kind: "transferItemToAgent", itemId }],
       preconditions: [{ kind: "agentAt", locationId: world.items[itemId]!.locationId ?? agent.locationId },
         { kind: "itemAvailable", itemId }],
     });

@@ -1,7 +1,7 @@
 import { performance } from "node:perf_hooks";
 import { rankGoals } from "./gom-htf/goals.js";
 import { createIntentions, recordIntentionResult, selectIntentionAction, type IntentionState } from "./gom-htf/intentions.js";
-import { planGoal, type PlanningTrace } from "./gom-htf/planner.js";
+import { continuationError, planGoal, refusalKey, type PlanningTrace } from "./gom-htf/planner.js";
 import type {
   ActionResult,
   Agent,
@@ -18,6 +18,7 @@ import type {
   SimAction,
   SimTask,
   WorldEffect,
+  WorldEvent,
   WorldFact,
   WorldSnapshot,
   WorldState,
@@ -213,14 +214,14 @@ abstract class BasePlugin implements AiPlugin {
     return action;
   }
 
-  onActionResult(result: ActionResult): void {
+  onActionResult(result: ActionResult, _world: WorldState): void {
     if (!result.success) {
       this.diagnostics.failedActions += 1;
       this.planCache.delete(result.action.agentId);
     }
   }
 
-  onWorldEvent(event: { type: string }): void {
+  onWorldEvent(event: WorldEvent, _world: WorldState): void {
     if (event.type === "resource_shifted") {
       this.planCache.clear();
     }
@@ -313,20 +314,35 @@ class GomHtfPlugin extends BasePlugin {
   readonly id = "gom-htf" as const;
   readonly architecture = "GOM_HTF" as const;
   private intentions = new Map<AgentId, IntentionState>();
+  private invalidated = new Map<AgentId, NonNullable<PlanningTrace["replan"]>>();
+  private refusals = new Map<AgentId, string>();
 
   initialize(world: WorldState): PluginInitResult {
     this.intentions.clear();
+    this.invalidated.clear();
+    this.refusals.clear();
     return super.initialize(world);
   }
 
   selectAction(agentId: AgentId, world: WorldSnapshot, context: PlanningContext): SimAction | null {
     const state = this.intentions.get(agentId);
     if (state?.pending || state?.lastActionTick === world.tick) return null;
+    const key = this.refusals.get(agentId);
+    if (key !== undefined) {
+      const start = performance.now();
+      if (key === refusalKey(world, agentId)) {
+        this.diagnostics.selections.push({ agentId, tick: context.tick, actionType: null, cache: "hit" });
+        this.diagnostics.reactionTimesMs.push(performance.now() - start);
+        return null;
+      }
+      this.refusals.delete(agentId);
+    }
     return super.selectAction(agentId, world, context);
   }
 
   protected reusePlan(plan: AiPlan, world: WorldSnapshot): boolean {
-    if (!super.reusePlan(plan, world) || rankGoals(world, plan.agentId).selectedTaskId !== plan.goalTaskId) return false;
+    if (!plan.actions.length) return false;
+    if (this.invalidate(plan, world, world.tick) || rankGoals(world, plan.agentId).selectedTaskId !== plan.goalTaskId) return false;
     const state = this.intentions.get(plan.agentId)!;
     return !!selectIntentionAction(state, world, ({ goal }) =>
       goal.taskId === plan.goalTaskId ? plan.actions[0]! : null);
@@ -340,7 +356,12 @@ class GomHtfPlugin extends BasePlugin {
   protected buildForTurn(agentId: AgentId, world: WorldSnapshot, context: PlanningContext): AiPlan {
     const state = this.intentions.get(agentId) ?? createIntentions(agentId);
     this.intentions.set(agentId, state);
-    return this.planIntention(state, world, context);
+    const plan = this.planIntention(state, world, context);
+    const replan = this.invalidated.get(agentId);
+    if (replan) plan.planning!.replan = replan;
+    if (plan.actions.length) this.invalidated.delete(agentId);
+    else if (world.rules === "medicine") this.refusals.set(agentId, refusalKey(world, agentId));
+    return plan;
   }
 
   private planIntention(state: IntentionState, world: WorldSnapshot, context: PlanningContext): AiPlan {
@@ -364,9 +385,32 @@ class GomHtfPlugin extends BasePlugin {
     return { ...this.createPlan(agentId, task, selected ? actions : [], context), planning: trace };
   }
 
-  onActionResult(result: ActionResult): void {
-    super.onActionResult(result);
-    recordIntentionResult(this.intentions.get(result.action.agentId)!, result);
+  private invalidate(plan: AiPlan, world: WorldSnapshot, nextTick: number, failure?: string): boolean {
+    const reason = failure ?? continuationError(plan, world, nextTick);
+    if (!reason) return false;
+    this.planCache.delete(plan.agentId);
+    this.invalidated.set(plan.agentId, { previousPlanId: plan.id, tick: world.tick, reason });
+    return true;
+  }
+
+  onActionResult(result: ActionResult, world: WorldState): void {
+    const actor = result.action.agentId;
+    recordIntentionResult(this.intentions.get(actor)!, result);
+    const plan = this.planCache.get(actor);
+    if (plan) this.invalidate(plan, world, result.tick + 1, result.success ? undefined : result.reason ?? "action_failed");
+    super.onActionResult(result, world);
+  }
+
+  onWorldEvent(event: WorldEvent, world: WorldState): void {
+    if (event.type !== "resource_shifted") super.onWorldEvent(event, world);
+    if (event.type === "plan_built" || event.type.startsWith("action_")) return;
+    for (const plan of this.planCache.values()) {
+      if (event.type === "agent_moved" && event.agentId !== plan.agentId) continue;
+      const state = this.intentions.get(plan.agentId)!;
+      if (state.pending || !plan.actions.length) continue;
+      const nextTick = state.lastActionTick === world.tick ? world.tick + 1 : world.tick;
+      this.invalidate(plan, world, nextTick);
+    }
   }
 }
 

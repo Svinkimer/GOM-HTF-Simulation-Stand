@@ -1,15 +1,49 @@
 import { bfs, type SearchResult } from "../search/bfs.js";
 import { createSearchState, goalReached, searchTaskForStep, transition } from "../search/domain.js";
-import type { AgentId, ItemId, SimAction, TaskId, WorldSnapshot } from "../types.js";
-import type { RankedGoal } from "./goals.js";
+import type { AgentId, AiPlan, ItemId, SimAction, TaskId, WorldSnapshot } from "../types.js";
+import { canApplyAction, medicineObstacle } from "../world.js";
+import { rankGoals, type RankedGoal } from "./goals.js";
 import { decomposeGoal, type MethodNode, type MethodTrace } from "./methods.js";
 
 export interface PlanningTrace {
+  replan?: { previousPlanId: string; tick: number; reason: string };
   goals: RankedGoal[];
   methods: MethodTrace[];
   searches: (Omit<SearchResult, "plan"> & { taskId: TaskId; step: string })[];
   rejected: { taskId: TaskId; reason: string }[];
   reason?: string;
+}
+
+export function continuationError(plan: AiPlan, world: WorldSnapshot, nextTick: number): string | undefined {
+  const next = plan.actions[0];
+  if (!next) return;
+  const task = plan.goalTaskId && world.tasks[plan.goalTaskId];
+  if (task && task.status === "blocked" && world.rules === "medicine") {
+    return medicineObstacle(task, world, plan.agentId) ?? "task_blocked";
+  }
+  if (!task || task.status !== "open") return "inactive_task";
+  if (task.deadlineTick !== undefined && nextTick + plan.actions.length - 1 > task.deadlineTick) return "deadline";
+
+  // A move may still be legal even though the pickup at the end of the route is obsolete.
+  const pickup = plan.actions.find((action) => action.actionType === "collect");
+  if (pickup?.targetItemId) {
+    const item = world.items[pickup.targetItemId];
+    if (!item || item.ownerId || (item.singleUse && !item.quantity)) return "item_unavailable";
+    if (item.locationId !== pickup.targetLocationId) return "resource_shifted";
+  }
+  const check = canApplyAction(next, world);
+  if (!check.ok) return check.reason;
+}
+
+// Ignore the ticking urgency score while the same obstacles prevent every goal.
+export function refusalKey(world: WorldSnapshot, actor: AgentId): string {
+  const goals = rankGoals(world, actor).goals.map(({ taskId, available, deadlineTick }) => {
+    const task = world.tasks[taskId]!;
+    const item = task.requiredDoseId ? world.items[task.requiredDoseId] : undefined;
+    return [taskId, available, deadlineTick, task.targetLocationId, item?.locationId, item?.ownerId,
+      medicineObstacle(task, world, actor)];
+  });
+  return JSON.stringify([world.agents[actor]!.locationId, goals]);
 }
 
 function primitives(node: MethodNode): MethodNode[] {

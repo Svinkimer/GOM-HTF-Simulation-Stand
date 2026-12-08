@@ -95,10 +95,11 @@ test("supply shifts follow the initial schedule across planners and trigger repl
   const options = { scenario: "medicine-disruption", seed: "c", iterations: 10, agents: 4, locations: 6 };
   const first = runSimulation({ ...options, ai: "ghtn" });
   const second = runSimulation({ ...options, ai: "ma-htn" });
+  const gom = runSimulation({ ...options, ai: "gom-htf" });
   const initial = first.initialConditions!;
   assert.deepEqual(initial, second.initialConditions);
   assert.equal(initial.world.items["dose-1"]?.locationId, "loc-0");
-  for (const { world, diagnostics } of [first, second]) {
+  for (const { world, diagnostics } of [first, second, gom]) {
     const shifts = world.events.filter((event) => event.type === "resource_shifted");
     assert.deepEqual(shifts.map(({ tick, payload }) => ({ tick, ...payload })), initial.schedule);
     const plans = diagnostics.plans.filter((plan) => plan.goalTaskId === "guild-delivery");
@@ -106,6 +107,14 @@ test("supply shifts follow the initial schedule across planners and trigger repl
     assert.equal(plans[1]?.createdAtTick, shifts[0]!.tick);
     assert.equal(world.guildOrders["guild-delivery"]?.status, "fulfilled");
   }
+  const [original, replacement] = gom.diagnostics.plans.filter((p) => p.goalTaskId === "guild-delivery");
+  assert.deepEqual(replacement?.planning?.replan, {
+    previousPlanId: original!.id, tick: initial.schedule[0]!.tick, reason: "resource_shifted",
+  });
+  assert.equal(gom.diagnostics.plans.filter((p) => p.goalTaskId === "watch-delivery").length, 1);
+  const pickups = gom.actionResults.filter(({ action }) => action.targetItemId === "dose-1");
+  assert.deepEqual(pickups.map(({ action }) => action.targetLocationId), ["loc-3"]);
+  assert.equal(gom.diagnostics.failedActions, 0);
   const other = runSimulation({ ...options, ai: "ghtn", seed: "b" }).initialConditions!;
   assert.notEqual(other.world.agents["agent-1"]!.locationId, initial.world.agents["agent-1"]!.locationId);
   assert.notEqual(other.world.tasks["guild-delivery"]!.deadlineTick, initial.world.tasks["guild-delivery"]!.deadlineTick);
