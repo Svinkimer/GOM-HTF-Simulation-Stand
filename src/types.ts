@@ -236,6 +236,7 @@ export interface PluginInitResult {
 export interface PlanningContext {
   tick: number;
   scenario: ScenarioConfig;
+  searchMode?: import("./search/bfs.js").SearchMode;
   onPlanBuilt?: (plan: AiPlan) => void;
 }
 

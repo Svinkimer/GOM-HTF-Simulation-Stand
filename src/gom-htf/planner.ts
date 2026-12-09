@@ -1,4 +1,4 @@
-import { bfs, type SearchResult } from "../search/bfs.js";
+import { bfs, type SearchMode, type SearchResult } from "../search/bfs.js";
 import { createSearchState, goalReached, searchTaskForStep, transition } from "../search/domain.js";
 import type { AgentId, AiPlan, ItemId, SimAction, TaskId, WorldSnapshot } from "../types.js";
 import { canApplyAction, medicineObstacle } from "../world.js";
@@ -9,7 +9,7 @@ export interface PlanningTrace {
   replan?: { previousPlanId: string; tick: number; reason: string };
   goals: RankedGoal[];
   methods: MethodTrace[];
-  searches: (Omit<SearchResult, "plan"> & { taskId: TaskId; step: string })[];
+  searches: (Omit<SearchResult, "plan"> & { taskId: TaskId; step: string; mode: SearchMode })[];
   rejected: { taskId: TaskId; reason: string }[];
   reason?: string;
 }
@@ -52,7 +52,7 @@ function primitives(node: MethodNode): MethodNode[] {
 
 // Each search starts where the previous primitive finished, on a private copy.
 export function planGoal(world: WorldSnapshot, actor: AgentId, goal: RankedGoal,
-                         protectedItems: ReadonlySet<ItemId>, trace: PlanningTrace): SimAction[] {
+                         protectedItems: ReadonlySet<ItemId>, trace: PlanningTrace, mode: SearchMode = "bfs"): SimAction[] {
   const tree = decomposeGoal(world, actor, goal, { protectedItems: [...protectedItems] }, trace.methods);
   const reject = (reason: string) => {
     trace.rejected.push({ taskId: goal.taskId, reason });
@@ -64,8 +64,8 @@ export function planGoal(world: WorldSnapshot, actor: AgentId, goal: RankedGoal,
   for (const step of primitives(tree)) {
     if (step.actor !== actor) return reject("requires_other_actor");
     let state = createSearchState(current, searchTaskForStep(goal.taskId, step));
-    const { plan, status, stats } = bfs(state, { maxDepth: 16, maxExpansions: 256 });
-    trace.searches.push({ taskId: goal.taskId, step: step.name, status, stats });
+    const { plan, status, stats } = bfs(state, { maxDepth: 16, maxExpansions: 256 }, mode);
+    trace.searches.push({ taskId: goal.taskId, step: step.name, mode, status, stats });
     if (status !== "found" && status !== "already_satisfied") return reject(status);
     for (const action of plan) {
       const next = transition(state, action);

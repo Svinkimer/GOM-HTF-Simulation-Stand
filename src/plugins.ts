@@ -369,7 +369,7 @@ class GomHtfPlugin extends BasePlugin {
     const trace: PlanningTrace = { goals: [], methods: [], searches: [], rejected: [] };
     let actions: SimAction[] = [];
     const selected = selectIntentionAction(state, world, (intention, protectedItems) => {
-      actions = planGoal(world, agentId, intention.goal, protectedItems, trace);
+      actions = planGoal(world, agentId, intention.goal, protectedItems, trace, context.searchMode);
       return actions[0] ?? null;
     });
     for (const intention of Object.values(state.intentions)) {

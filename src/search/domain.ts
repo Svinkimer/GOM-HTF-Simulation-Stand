@@ -16,6 +16,13 @@ export interface SearchState {
   entrySatisfied: boolean;
 }
 
+// Transitions clone the same query, preserving field order. Event IDs and the
+// route taken to reach this state do not affect the local action rules.
+export function stateKey({ world, task, entrySatisfied }: SearchState): string {
+  const { tick, rules, agents, locations, items, tasks, facts, guildOrders } = world;
+  return JSON.stringify([task, entrySatisfied, tick, rules, agents, locations, items, tasks, facts, guildOrders]);
+}
+
 export function searchTaskForStep(taskId: TaskId, step: MethodNode): SearchTask {
   const { actor, constraints, action, locationId, itemId, recipientId } = step;
   if (!step.feasible) throw new Error(`Infeasible step: ${step.reason}`);
