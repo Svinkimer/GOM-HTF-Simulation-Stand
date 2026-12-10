@@ -5,6 +5,8 @@ import { canApplyAction, medicineObstacle } from "../world.js";
 import { rankGoals, type RankedGoal } from "./goals.js";
 import { decomposeGoal, type MethodNode, type MethodTrace } from "./methods.js";
 
+export const defaultSearchLimits = { maxDepth: 16, maxExpansions: 256 };
+
 export interface PlanningTrace {
   replan?: { previousPlanId: string; tick: number; reason: string };
   goals: RankedGoal[];
@@ -52,7 +54,8 @@ function primitives(node: MethodNode): MethodNode[] {
 
 // Each search starts where the previous primitive finished, on a private copy.
 export function planGoal(world: WorldSnapshot, actor: AgentId, goal: RankedGoal,
-                         protectedItems: ReadonlySet<ItemId>, trace: PlanningTrace, mode: SearchMode = "bfs"): SimAction[] {
+                         protectedItems: ReadonlySet<ItemId>, trace: PlanningTrace, mode: SearchMode = "bfs",
+                         limits = defaultSearchLimits): SimAction[] {
   const tree = decomposeGoal(world, actor, goal, { protectedItems: [...protectedItems] }, trace.methods);
   const reject = (reason: string) => {
     trace.rejected.push({ taskId: goal.taskId, reason });
@@ -64,7 +67,7 @@ export function planGoal(world: WorldSnapshot, actor: AgentId, goal: RankedGoal,
   for (const step of primitives(tree)) {
     if (step.actor !== actor) return reject("requires_other_actor");
     let state = createSearchState(current, searchTaskForStep(goal.taskId, step));
-    const { plan, status, stats } = bfs(state, { maxDepth: 16, maxExpansions: 256 }, mode);
+    const { plan, status, stats } = bfs(state, limits, mode);
     trace.searches.push({ taskId: goal.taskId, step: step.name, mode, status, stats });
     if (status !== "found" && status !== "already_satisfied") return reject(status);
     for (const action of plan) {

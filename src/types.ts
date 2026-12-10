@@ -237,6 +237,8 @@ export interface PlanningContext {
   tick: number;
   scenario: ScenarioConfig;
   searchMode?: import("./search/bfs.js").SearchMode;
+  searchLimits?: import("./search/bfs.js").SearchLimits;
+  onPlanningRequest?: SimulationRunHooks["onPlanningRequest"];
   onPlanBuilt?: (plan: AiPlan) => void;
 }
 
@@ -372,6 +374,7 @@ export interface SimulationProgress {
 }
 
 export interface SimulationRunHooks {
+  onPlanningRequest?: (request: import("./experiments/search.js").PlanningRequest) => void;
   onProgress?: (progress: SimulationProgress) => void;
 }
 

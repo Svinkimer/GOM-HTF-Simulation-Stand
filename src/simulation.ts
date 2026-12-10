@@ -47,6 +47,7 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
       const action = plugin.selectAction(agentId, snapshotWorld(world), {
         tick,
         scenario: config,
+        onPlanningRequest: hooks.onPlanningRequest,
         onPlanBuilt(plan) {
           const event = makeEvent(world, "plan_built", plan.id, plan.agentId, undefined, plan.goalTaskId);
           event.planId = plan.id;

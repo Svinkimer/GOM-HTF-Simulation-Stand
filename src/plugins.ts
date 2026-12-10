@@ -1,7 +1,7 @@
 import { performance } from "node:perf_hooks";
 import { rankGoals } from "./gom-htf/goals.js";
 import { createIntentions, recordIntentionResult, selectIntentionAction, type IntentionState } from "./gom-htf/intentions.js";
-import { continuationError, planGoal, refusalKey, type PlanningTrace } from "./gom-htf/planner.js";
+import { continuationError, defaultSearchLimits, planGoal, refusalKey, type PlanningTrace } from "./gom-htf/planner.js";
 import type {
   ActionResult,
   Agent,
@@ -171,12 +171,19 @@ abstract class BasePlugin implements AiPlugin {
     return plan.actions.length > 0 && this.isPlanStillUsable(plan, world);
   }
 
+  protected captureRequest?(attemptId: number, agentId: AgentId, world: WorldSnapshot, context: PlanningContext): void;
+
   selectAction(agentId: AgentId, world: WorldSnapshot, context: PlanningContext): SimAction | null {
-    const start = performance.now();
+    let start = performance.now();
     let plan = this.planCache.get(agentId);
     let newPlan: AiPlan | undefined;
     let buildMs: number | undefined;
     if (!plan || !this.reusePlan(plan, world)) {
+      if (context.onPlanningRequest && this.captureRequest) {
+        const captureStart = performance.now();
+        this.captureRequest(this.attempts + 1, agentId, world, context);
+        start += performance.now() - captureStart;
+      }
       const buildStart = performance.now();
       const built = this.buildForTurn(agentId, world, context);
       buildMs = performance.now() - buildStart;
@@ -310,12 +317,21 @@ abstract class BasePlugin implements AiPlugin {
   }
 }
 
-class GomHtfPlugin extends BasePlugin {
+export class GomHtfPlugin extends BasePlugin {
   readonly id = "gom-htf" as const;
   readonly architecture = "GOM_HTF" as const;
   private intentions = new Map<AgentId, IntentionState>();
   private invalidated = new Map<AgentId, NonNullable<PlanningTrace["replan"]>>();
   private refusals = new Map<AgentId, string>();
+
+  protected captureRequest(attemptId: number, agentId: AgentId, world: WorldSnapshot, context: PlanningContext): void {
+    context.onPlanningRequest?.(structuredClone({
+      attemptId, scenario: context.scenario, world: { ...world, events: [] },
+      intentions: this.intentions.get(agentId) ?? createIntentions(agentId),
+      limits: context.searchLimits ?? defaultSearchLimits,
+      replan: this.invalidated.get(agentId),
+    }));
+  }
 
   initialize(world: WorldState): PluginInitResult {
     this.intentions.clear();
@@ -364,12 +380,12 @@ class GomHtfPlugin extends BasePlugin {
     return plan;
   }
 
-  private planIntention(state: IntentionState, world: WorldSnapshot, context: PlanningContext): AiPlan {
+  planIntention(state: IntentionState, world: WorldSnapshot, context: PlanningContext): AiPlan {
     const { agentId } = state;
     const trace: PlanningTrace = { goals: [], methods: [], searches: [], rejected: [] };
     let actions: SimAction[] = [];
     const selected = selectIntentionAction(state, world, (intention, protectedItems) => {
-      actions = planGoal(world, agentId, intention.goal, protectedItems, trace, context.searchMode);
+      actions = planGoal(world, agentId, intention.goal, protectedItems, trace, context.searchMode, context.searchLimits);
       return actions[0] ?? null;
     });
     for (const intention of Object.values(state.intentions)) {
