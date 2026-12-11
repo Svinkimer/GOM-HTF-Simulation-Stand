@@ -391,6 +391,7 @@ export interface InitialConditions {
 }
 
 export interface SimulationResult {
+  situations: import("./quests/situations.js").Situation[];
   initialConditions?: InitialConditions;
   conflicts: ConflictSummary;
   config: ScenarioConfig;

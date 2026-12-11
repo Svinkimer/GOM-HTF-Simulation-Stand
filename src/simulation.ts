@@ -1,6 +1,7 @@
 import { attachMetrics } from "./metrics.js";
 import { createAiPlugin, normalizePluginId } from "./plugins.js";
 import { createScenario } from "./scenario.js";
+import { traceSituations } from "./quests/situations.js";
 import type { AiPluginId, SimulationOptions, SimulationProgress, SimulationResult, SimulationRunHooks, WorldEvent } from "./types.js";
 import { advanceWorldTick, applyAction, finishWorldTick, makeEvent, snapshotWorld } from "./world.js";
 
@@ -51,6 +52,11 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
         onPlanBuilt(plan) {
           const event = makeEvent(world, "plan_built", plan.id, plan.agentId, undefined, plan.goalTaskId);
           event.planId = plan.id;
+          const pickup = plan.actions.find((step) => step.actionType === "collect");
+          if (pickup?.targetItemId) {
+            const at = pickup.preconditions.find((p) => p.kind === "agentAt");
+            event.payload = { itemId: pickup.targetItemId, locationId: at?.locationId, stepIndex: pickup.stepIndex };
+          }
           world.events.push(event);
           lastEvent = event;
           plugin.onWorldEvent(event, world);
@@ -94,6 +100,7 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
   }
 
   const result = attachMetrics({
+    situations: traceSituations(world.events),
     initialConditions,
     config,
     pluginId,

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createAiPlugin } from "../src/plugins.js";
+import { traceSituations } from "../src/quests/situations.js";
 import { createScenario } from "../src/scenario.js";
 import { issueReserveAction } from "../src/scenarios/medicine.js";
 import { runSimulation } from "../src/simulation.js";
@@ -67,6 +68,7 @@ test("local supply covers both deliveries, while the first collector determines 
   const options = { ai: "ghtn", iterations: 12, agents: 4, locations: 6, seed: "a" } as const;
   const control = runSimulation({ ...options, scenario: "medicine-control" });
   assert.equal(control.conflicts.detected, 0);
+  assert.deepEqual(control.situations, []);
   assert.equal(control.world.guildOrders["guild-delivery"]?.status, "fulfilled");
   assert.equal(control.world.tasks["watch-delivery"]?.status, "completed");
   assert.equal(control.world.tasks["family-care"]?.status, "completed");
@@ -76,12 +78,21 @@ test("local supply covers both deliveries, while the first collector determines 
     ["a", "watch-delivery", "guild-delivery"],
     ["b", "guild-delivery", "watch-delivery"],
   ] as const) {
-    const { world, conflicts } = runSimulation({ ...options, seed, scenario: "medicine-shortage" });
+    const { world, conflicts, situations } = runSimulation({ ...options, seed, scenario: "medicine-shortage" });
     const collected = world.events.find((event) => event.type === "item_collected");
     const obstacles = world.events.filter((event) => event.type === "task_blocked");
     assert.equal(collected?.taskId, winner);
     assert.deepEqual(obstacles.map((event) => event.taskId), [blocked]);
     assert.ok(collected && collected.tick < obstacles[0]!.tick);
+    assert.equal(situations.length, 1);
+    const [situation] = situations;
+    assert.equal(situation?.cause, "competition");
+    assert.equal(situation?.taskId, blocked);
+    assert.equal(situation?.competingTaskId, winner);
+    assert.deepEqual(situation?.eventIds.slice(-2), [collected.id, obstacles[0]!.id]);
+    assert.deepEqual(traceSituations([...world.events, { ...obstacles[0]!, id: "repeat" }]), situations);
+    const unrelated = { ...collected, payload: { itemId: "dose-2" } };
+    assert.deepEqual(traceSituations([unrelated, obstacles[0]!]), []);
     assert.equal(conflicts.open, 1);
     assert.equal(world.tasks[winner]?.status, "completed");
     assert.equal(world.tasks[blocked]?.status, "blocked");
@@ -99,14 +110,21 @@ test("supply shifts follow the initial schedule across planners and trigger repl
   const initial = first.initialConditions!;
   assert.deepEqual(initial, second.initialConditions);
   assert.equal(initial.world.items["dose-1"]?.locationId, "loc-0");
-  for (const { world, diagnostics } of [first, second, gom]) {
+  for (const { world, diagnostics, situations } of [first, second, gom]) {
     const shifts = world.events.filter((event) => event.type === "resource_shifted");
     assert.deepEqual(shifts.map(({ tick, payload }) => ({ tick, ...payload })), initial.schedule);
     const plans = diagnostics.plans.filter((plan) => plan.goalTaskId === "guild-delivery");
     assert.ok(plans[0]!.createdAtTick < shifts[0]!.tick);
     assert.equal(plans[1]?.createdAtTick, shifts[0]!.tick);
+    assert.equal(situations.length, 1);
+    assert.equal(situations[0]?.cause, "resource_shifted");
+    assert.equal(situations[0]?.planId, plans[0]!.id);
+    assert.equal(situations[0]?.eventIds.at(-1), shifts[0]!.id);
     assert.equal(world.guildOrders["guild-delivery"]?.status, "fulfilled");
   }
+  // GOAP is still caring for the relative when the dose moves.
+  const later = runSimulation({ ...options, ai: "goap", seed: "a" });
+  assert.deepEqual(later.situations, []);
   const [original, replacement] = gom.diagnostics.plans.filter((p) => p.goalTaskId === "guild-delivery");
   assert.deepEqual(replacement?.planning?.replan, {
     previousPlanId: original!.id, tick: initial.schedule[0]!.tick, reason: "resource_shifted",

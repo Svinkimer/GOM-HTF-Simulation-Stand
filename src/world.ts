@@ -225,8 +225,11 @@ export function applyAction(action: SimAction, world: WorldState): ActionResult 
   const events: WorldEvent[] = [{ ...attempt, ...trace }];
   const validation = canApplyAction(action, world);
   if (!validation.ok) {
+    const task = action.taskId && world.tasks[action.taskId];
+    const obstacle = world.rules === "medicine" && task && action.actionType === "collect"
+      && action.targetItemId === task.requiredDoseId ? medicineObstacle(task, world, action.agentId) : undefined;
     const failed = makeEvent(world, "action_failed", `${action.name} failed: ${validation.reason}`,
-      action.agentId, action.id, action.taskId, { reason: validation.reason });
+      action.agentId, action.id, action.taskId, { reason: validation.reason, obstacle, itemId: action.targetItemId });
     events.push({ ...failed, ...trace });
     world.events.push(...events);
     return { ...step, tick: world.tick, action, success: false, reason: validation.reason, events };
@@ -266,7 +269,8 @@ export function applyEffect(
         return makeEvent(world, "item_transferred", `${defaultAgentId} handed ${effect.itemId} to ${agentId}`,
           defaultAgentId, actionId, taskId, { itemId: effect.itemId, recipientId: agentId });
       }
-      return makeEvent(world, "item_collected", `${agentId} collected ${effect.itemId}`, agentId, actionId, taskId);
+      return makeEvent(world, "item_collected", `${agentId} collected ${effect.itemId}`, agentId, actionId, taskId,
+        { itemId: effect.itemId });
     }
     case "completeTask": {
       const task = world.tasks[effect.taskId];
@@ -321,12 +325,13 @@ export function applyEffect(
       const item = getItem(world, effect.itemId);
       if (item.singleUse && !isPredicateSatisfied({ kind: "itemAvailable", itemId: item.id }, world, agentId)) return null;
       item.state.reservedBy = agentId;
-      return makeEvent(world, "item_reserved", `${agentId} reserved ${effect.itemId}`, agentId, actionId, taskId);
+      return makeEvent(world, "item_reserved", `${agentId} reserved ${effect.itemId}`, agentId, actionId, taskId,
+        { itemId: effect.itemId });
     }
     case "releaseItem": {
       const item = getItem(world, effect.itemId);
       delete item.state.reservedBy;
-      return makeEvent(world, "item_released", effect.itemId, agentId, actionId, taskId);
+      return makeEvent(world, "item_released", effect.itemId, agentId, actionId, taskId, { itemId: effect.itemId });
     }
     case "resolveConflict": {
       const active = world.activeConflicts[effect.key];
