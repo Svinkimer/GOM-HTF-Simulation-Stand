@@ -31,6 +31,9 @@ export function runCli(argv: string[]): number {
       printHumanResult(result.pluginId, {
         ...cliOptions.simulation, agents: result.config.agentCount, locations: result.config.locationCount,
       }, result.metrics);
+      if (cliOptions.simulation.playerDecision) {
+        console.log("Player intervention:", result.intervention?.status ?? "no request", result.intervention?.reason ?? "");
+      }
     }
     return 0;
   } catch (error) {
@@ -53,6 +56,10 @@ export function parseCliArgs(argv: string[]): CliOptions {
     const [key, rawValue] = arg.slice(2).split("=", 2);
     const value = rawValue ?? "";
     switch (key) {
+      case "player":
+        if (value !== "help" && value !== "refuse") throw new Error("Expected --player=help or --player=refuse");
+        options.playerDecision = value;
+        break;
       case "scenario":
         options.scenario = value;
         break;
@@ -98,8 +105,10 @@ function printHelp(): void {
 Usage:
   npm run simulate -- --ai=goap --iterations=250 --agents=40 --locations=12 --seed=nir-semester-2
   npm run simulate -- --ai=gom-htf --scenario=medicine-control --iterations=18 --seed=a --json
+  npm run simulate -- --ai=gom-htf --scenario=medicine-storekeeper --iterations=18 --seed=a --player=help
 
 Options:
+  --player=help|refuse       Respond to the first medicine request
   --ai=NAME                  ${listAiPlugins().filter((plugin) => plugin.implemented).map((plugin) => plugin.id).join(" | ")}
   --scenario=NAME            ${listScenarios().join(" | ")} (default: ${DEFAULT_SCENARIO})
   --iterations=N             Simulation ticks

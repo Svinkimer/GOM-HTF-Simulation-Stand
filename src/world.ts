@@ -95,7 +95,16 @@ function overdue(task: SimTask, tick: number): boolean {
   return !!task.requiredDoseId && task.deadlineTick !== undefined && tick > task.deadlineTick;
 }
 
+// A substitute dose is valid only for the player helping with this particular request.
+function deliveryFor(world: WorldState, task: SimTask, actor: AgentId): SimTask {
+  const request = world.playerRequest;
+  if (!request || request.playerId !== actor || request.taskId !== task.id || !task.requiredDoseId) return task;
+  return { ...task, assignedAgentIds: [actor], requiredDoseId: request.reserveId,
+    status: task.status === "blocked" ? "open" : task.status };
+}
+
 function completionError(world: WorldState, task: SimTask, actor: AgentId, completedBy = actor): string | undefined {
+  task = deliveryFor(world, task, actor);
   if (world.rules === "medicine") {
     if (actor !== completedBy || !taskIsAvailable(task, world, actor)) return "Task unavailable to this agent";
     if (world.agents[actor]?.locationId !== task.targetLocationId) return "Wrong task location";
@@ -181,10 +190,15 @@ function allowedMedicineAction(action: SimAction, world: WorldState): boolean {
     return effect.kind === "transferItemToAgent" && canIssueReserve(world, agent.id, effect.itemId) &&
       !!effect.agentId && effect.agentId === action.targetAgentIds[0];
   }
-  const task = action.taskId && world.tasks[action.taskId];
-  if (!task) return false;
+  const original = action.taskId && world.tasks[action.taskId];
+  if (!original) return false;
+  const task = deliveryFor(world, original, agent.id);
   if (action.actionType === "complete") return effect.kind === "completeTask" && effect.taskId === task.id;
-  if (!taskIsAvailable(task, world, agent.id)) return false;
+  // The player can walk to the counter before the storekeeper hands over the reserve.
+  const owner = task.requiredDoseId && world.items[task.requiredDoseId]?.ownerId;
+  const visiting = task !== original && task.status === "open" && action.actionType === "move"
+    && owner && canIssueReserve(world, owner, task.requiredDoseId!);
+  if (!visiting && !taskIsAvailable(task, world, agent.id)) return false;
   switch (action.actionType) {
     case "move":
       return effect.kind === "moveAgent" && (!effect.agentId || effect.agentId === agent.id) &&
@@ -276,9 +290,10 @@ export function applyEffect(
       const task = world.tasks[effect.taskId];
       if (!task || (!agentId && world.rules === "medicine")) return null;
       if (agentId && completionError(world, task, agentId, effect.completedBy)) return null;
-      if (task.requiredDoseId) {
+      const doseId = agentId ? deliveryFor(world, task, agentId).requiredDoseId : task.requiredDoseId;
+      if (doseId) {
         if (!agentId) return null;
-        const dose = getItem(world, task.requiredDoseId);
+        const dose = getItem(world, doseId);
         const courier = getAgent(world, agentId);
         courier.inventory = courier.inventory.filter((id) => id !== dose.id);
         dose.quantity = 0;
@@ -292,7 +307,7 @@ export function applyEffect(
         releaseTaskItems(world, task, agentId);
       }
       addFact(world, { key: `task:${effect.taskId}:completed`, weight: 1.2 });
-      const payload = task.requiredDoseId ? { consumedItemId: task.requiredDoseId } : {};
+      const payload = doseId ? { consumedItemId: doseId } : {};
       const event = makeEvent(world, "task_completed", `${effect.taskId} completed`, agentId, actionId, effect.taskId, payload);
       confirmGuildDelivery(world, event);
       return event;

@@ -2,6 +2,7 @@ import { attachMetrics } from "./metrics.js";
 import { createAiPlugin, normalizePluginId } from "./plugins.js";
 import { createScenario } from "./scenario.js";
 import { traceSituations } from "./quests/situations.js";
+import { advanceIntervention, receiveRequest, type Intervention } from "./quests/player.js";
 import type { AiPluginId, SimulationOptions, SimulationProgress, SimulationResult, SimulationRunHooks, WorldEvent } from "./types.js";
 import { advanceWorldTick, applyAction, finishWorldTick, makeEvent, snapshotWorld } from "./world.js";
 
@@ -22,6 +23,7 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
 
   const actionResults = [];
   const agentIds = Object.keys(world.agents).sort();
+  let intervention: Intervention | undefined;
   let actionsApplied = 0;
   let lastEvent: WorldEvent | undefined;
   emitProgress(hooks, {
@@ -44,7 +46,14 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
       plugin.onWorldEvent(event, world);
     }
 
+    if (options.playerDecision && !intervention) intervention = receiveRequest(world, options.playerDecision);
+    const step = intervention && advanceIntervention(world, intervention);
+    for (const event of step?.events ?? []) {
+      lastEvent = event;
+      plugin.onWorldEvent(event, world);
+    }
     for (const agentId of agentIds) {
+      if (step?.action.agentId === agentId) continue;
       const action = plugin.selectAction(agentId, snapshotWorld(world), {
         tick,
         scenario: config,
@@ -100,6 +109,7 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
   }
 
   const result = attachMetrics({
+    intervention,
     situations: traceSituations(world.events),
     initialConditions,
     config,

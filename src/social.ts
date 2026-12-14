@@ -92,7 +92,11 @@ export function acceptGuildDelivery(world: WorldState, id: TaskId, agentId: Agen
 export function confirmGuildDelivery(world: WorldState, event: WorldEvent): void {
   const order = event.taskId && world.guildOrders[event.taskId];
   if (!order || order.status !== "accepted" || event.type !== "task_completed") return;
-  if (event.agentId && event.agentId === order.courierId && event.payload.consumedItemId === order.doseId &&
+  const request = world.playerRequest;
+  const delivered = event.agentId === order.courierId && event.payload.consumedItemId === order.doseId;
+  const assisted = request?.taskId === order.id && event.agentId === request.playerId &&
+    event.payload.consumedItemId === request.reserveId;
+  if (event.agentId && (delivered || assisted) &&
       world.agents[event.agentId]?.locationId === order.destinationId && event.tick <= order.deadlineTick) {
     record(order, "fulfilled", event);
   }

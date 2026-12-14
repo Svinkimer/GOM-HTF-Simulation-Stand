@@ -305,6 +305,7 @@ export interface ActiveConflict {
 }
 
 export interface WorldState {
+  playerRequest?: { playerId: AgentId; taskId: TaskId; reserveId: ItemId };
   rules?: "medicine";
   guildOrders: Record<TaskId, import("./social.js").GuildOrder>;
   activeConflicts: Record<ItemId, ActiveConflict>;
@@ -351,6 +352,7 @@ export interface ActionResult extends PlanStepRef {
 }
 
 export interface SimulationOptions {
+  playerDecision?: "help" | "refuse";
   scenario?: string;
   ai: AiPluginId;
   iterations: number;
@@ -391,6 +393,7 @@ export interface InitialConditions {
 }
 
 export interface SimulationResult {
+  intervention?: import("./quests/player.js").Intervention;
   situations: import("./quests/situations.js").Situation[];
   initialConditions?: InitialConditions;
   conflicts: ConflictSummary;
