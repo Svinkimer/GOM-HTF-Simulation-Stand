@@ -2,8 +2,8 @@ import { attachMetrics } from "./metrics.js";
 import { createAiPlugin, normalizePluginId } from "./plugins.js";
 import { createScenario } from "./scenario.js";
 import { traceSituations } from "./quests/situations.js";
-import { advanceIntervention, receiveRequest, type Intervention } from "./quests/player.js";
-import type { AiPluginId, SimulationOptions, SimulationProgress, SimulationResult, SimulationRunHooks, WorldEvent } from "./types.js";
+import { advanceIntervention, currentRequest, receiveRequest, type Intervention } from "./quests/player.js";
+import type { ActionResult, AiPluginId, SimulationOptions, SimulationProgress, SimulationResult, SimulationRunHooks, WorldEvent } from "./types.js";
 import { advanceWorldTick, applyAction, finishWorldTick, makeEvent, snapshotWorld } from "./world.js";
 
 export function runSimulation(options: SimulationOptions, hooks: SimulationRunHooks = {}): SimulationResult {
@@ -21,9 +21,10 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
     plugin.hydrateAgent(agent, world);
   }
 
-  const actionResults = [];
+  const actionResults: ActionResult[] = [];
   const agentIds = Object.keys(world.agents).sort();
   let intervention: Intervention | undefined;
+  let awaitingRequest = !!(options.playerDecision || hooks.onRequest);
   let actionsApplied = 0;
   let lastEvent: WorldEvent | undefined;
   emitProgress(hooks, {
@@ -46,7 +47,15 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
       plugin.onWorldEvent(event, world);
     }
 
-    if (options.playerDecision && !intervention) intervention = receiveRequest(world, options.playerDecision);
+    if (awaitingRequest) {
+      const situation = currentRequest(world);
+      if (situation) {
+        awaitingRequest = false;
+        hooks.onRequest?.(structuredClone({ situation, world, actionResults, schedule: initialConditions?.schedule ?? [] }));
+        if (hooks.replayBranchId) world.branchId = hooks.replayBranchId;
+        if (options.playerDecision) intervention = receiveRequest(world, options.playerDecision, situation);
+      }
+    }
     const step = intervention && advanceIntervention(world, intervention);
     for (const event of step?.events ?? []) {
       lastEvent = event;

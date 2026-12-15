@@ -376,6 +376,8 @@ export interface SimulationProgress {
 }
 
 export interface SimulationRunHooks {
+  onRequest?: (snapshot: import("./quests/replay.js").RequestSnapshot) => void;
+  replayBranchId?: string;
   onPlanningRequest?: (request: import("./experiments/search.js").PlanningRequest) => void;
   onProgress?: (progress: SimulationProgress) => void;
 }

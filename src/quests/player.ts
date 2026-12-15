@@ -24,9 +24,13 @@ function createPlayer(): Agent {
   };
 }
 
-export function receiveRequest(world: WorldState, decision: "help" | "refuse"): Intervention | undefined {
+export function currentRequest(world: WorldState): Situation | undefined {
   if (world.rules !== "medicine" || world.playerRequest) return;
-  const situation = traceSituations(world.events).find((s) => s.tick === world.tick);
+  return traceSituations(world.events).find((s) => s.tick === world.tick);
+}
+
+export function receiveRequest(world: WorldState, decision: "help" | "refuse",
+                               situation = currentRequest(world)): Intervention | undefined {
   if (!situation) return;
   const { taskId, eventIds } = situation;
   if (decision === "refuse") return { situation, status: "refused", results: [] };

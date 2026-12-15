@@ -1,10 +1,32 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { advanceIntervention, receiveRequest } from "../src/quests/player.js";
+import { runReplay } from "../src/quests/replay.js";
 import { runSimulation } from "../src/simulation.js";
 import { applyAction, finishWorldTick } from "../src/world.js";
 
 const options = { ai: "gom-htf", iterations: 18, agents: 4, locations: 6, seed: "a" } as const;
+
+test("replay isolates both outcomes and reproduces refusal from the same request", () => {
+  const run = { ...options, scenario: "medicine-shortage" };
+  let builds = 0;
+  const { main, comparison } = runReplay(run, "help", { onPlanningRequest: () => builds++ });
+  assert.ok(comparison);
+  assert.deepEqual(main.world, runSimulation(run).world);
+  assert.equal(builds, main.diagnostics.selections.filter((s) => s.cache === "miss").length);
+  const { refusal, trial, situation } = comparison;
+  assert.equal(refusal.endTick, trial.endTick);
+  assert.equal(refusal.goals[situation.taskId], "failed");
+  assert.equal(trial.goals[situation.taskId], "completed");
+  assert.deepEqual(comparison.changedGoals, [situation.taskId]);
+  assert.equal(refusal.playerCost, 0);
+  assert.equal(trial.playerCost, 7);
+  assert.deepEqual(trial.consumedItems, [...refusal.consumedItems, "dose-2"]);
+  const repeat = runReplay(run, "refuse").comparison!;
+  assert.equal(repeat.costDifference, 0);
+  assert.deepEqual(repeat.changedGoals, []);
+  assert.deepEqual(repeat.trial.events.map((event) => ({ ...event, branchId: "refusal" })), refusal.events);
+});
 
 test("the player can deliver a free or guarded reserve without replacing the assigned NPC", () => {
   for (const scenario of ["medicine-shortage", "medicine-storekeeper"]) {

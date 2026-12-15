@@ -1,9 +1,11 @@
 import { listAiPlugins, normalizePluginId } from "./plugins.js";
+import { runReplay } from "./quests/replay.js";
 import { DEFAULT_SCENARIO, listScenarios } from "./scenario.js";
 import { defaultSimulationOptions, runSimulation } from "./simulation.js";
 import type { BenchmarkMetrics, SimulationOptions, SimulationProgress } from "./types.js";
 
 interface CliOptions {
+  compare: boolean;
   simulation: SimulationOptions;
   json: boolean;
   quiet: boolean;
@@ -23,14 +25,28 @@ export function runCli(argv: string[]): number {
 
     const cliOptions = parseCliArgs(argv);
     const reporter = cliOptions.json || cliOptions.quiet ? undefined : new ConsoleProgressReporter(cliOptions.verbose);
-    const result = runSimulation(cliOptions.simulation, { onProgress: reporter?.update });
+    const hooks = { onProgress: reporter?.update };
+    const replay = cliOptions.compare ? runReplay(cliOptions.simulation, "help", hooks) : undefined;
+    const result = replay?.main ?? runSimulation(cliOptions.simulation, hooks);
     reporter?.finish();
     if (cliOptions.json) {
-      console.log(JSON.stringify(result, null, 2));
+      console.log(JSON.stringify(replay ?? result, null, 2));
     } else {
       printHumanResult(result.pluginId, {
         ...cliOptions.simulation, agents: result.config.agentCount, locations: result.config.locationCount,
       }, result.metrics);
+      if (replay) {
+        const pair = replay.comparison;
+        if (!pair) console.log("No player request");
+        else {
+          const { taskId, tick } = pair.situation;
+          console.log(`Request at tick ${tick} for ${taskId}`);
+          for (const branch of [pair.refusal, pair.trial]) {
+            const cost = branch.npcCost + branch.playerCost;
+            console.log(`${branch.decision}: ${branch.goals[taskId]}, cost ${cost}, consumed ${branch.consumedItems.join(", ") || "none"}`);
+          }
+        }
+      }
       if (cliOptions.simulation.playerDecision) {
         console.log("Player intervention:", result.intervention?.status ?? "no request", result.intervention?.reason ?? "");
       }
@@ -48,6 +64,7 @@ export function parseArgs(argv: string[]): SimulationOptions {
 
 export function parseCliArgs(argv: string[]): CliOptions {
   const options = defaultSimulationOptions();
+  let compare = false;
   let json = false;
   let quiet = false;
   let verbose = false;
@@ -57,8 +74,10 @@ export function parseCliArgs(argv: string[]): CliOptions {
     const value = rawValue ?? "";
     switch (key) {
       case "player":
-        if (value !== "help" && value !== "refuse") throw new Error("Expected --player=help or --player=refuse");
-        options.playerDecision = value;
+        compare = value === "compare";
+        if (value === "help" || value === "refuse") options.playerDecision = value;
+        else if (compare) delete options.playerDecision;
+        else throw new Error("Expected --player=help, --player=refuse or --player=compare");
         break;
       case "scenario":
         options.scenario = value;
@@ -96,7 +115,7 @@ export function parseCliArgs(argv: string[]): CliOptions {
         throw new Error(`Unknown option: --${key}`);
     }
   }
-  return { simulation: options, json, quiet, verbose };
+  return { simulation: options, compare, json, quiet, verbose };
 }
 
 function printHelp(): void {
@@ -108,7 +127,7 @@ Usage:
   npm run simulate -- --ai=gom-htf --scenario=medicine-storekeeper --iterations=18 --seed=a --player=help
 
 Options:
-  --player=help|refuse       Respond to the first medicine request
+  --player=help|refuse|compare  Respond to the first medicine request or compare both outcomes
   --ai=NAME                  ${listAiPlugins().filter((plugin) => plugin.implemented).map((plugin) => plugin.id).join(" | ")}
   --scenario=NAME            ${listScenarios().join(" | ")} (default: ${DEFAULT_SCENARIO})
   --iterations=N             Simulation ticks
