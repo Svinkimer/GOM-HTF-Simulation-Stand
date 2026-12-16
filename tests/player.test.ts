@@ -10,7 +10,7 @@ const options = { ai: "gom-htf", iterations: 18, agents: 4, locations: 6, seed: 
 test("replay isolates both outcomes and reproduces refusal from the same request", () => {
   const run = { ...options, scenario: "medicine-shortage" };
   let builds = 0;
-  const { main, comparison } = runReplay(run, "help", { onPlanningRequest: () => builds++ });
+  const { main, comparison, quest } = runReplay(run, "help", { onPlanningRequest: () => builds++ });
   assert.ok(comparison);
   assert.deepEqual(main.world, runSimulation(run).world);
   assert.equal(builds, main.diagnostics.selections.filter((s) => s.cache === "miss").length);
@@ -19,10 +19,19 @@ test("replay isolates both outcomes and reproduces refusal from the same request
   assert.equal(refusal.goals[situation.taskId], "failed");
   assert.equal(trial.goals[situation.taskId], "completed");
   assert.deepEqual(comparison.changedGoals, [situation.taskId]);
+  assert.ok(quest);
+  assert.equal(quest.source.taskId, situation.taskId);
+  assert.equal(quest.assistance.pickup, "collect");
+  assert.ok(quest.success.completedAtTick <= quest.deadlineTick);
+  assert.equal(quest.outcomes.refusal.status, "failed");
+  assert.equal(quest.outcomes.help.status, "completed");
   assert.equal(refusal.playerCost, 0);
   assert.equal(trial.playerCost, 7);
   assert.deepEqual(trial.consumedItems, [...refusal.consumedItems, "dose-2"]);
-  const repeat = runReplay(run, "refuse").comparison!;
+  const repeated = runReplay(run, "refuse");
+  assert.equal(repeated.quest, null);
+  assert.equal(repeated.candidate?.reason, "unchanged_goal");
+  const repeat = repeated.comparison!;
   assert.equal(repeat.costDifference, 0);
   assert.deepEqual(repeat.changedGoals, []);
   assert.deepEqual(repeat.trial.events.map((event) => ({ ...event, branchId: "refusal" })), refusal.events);

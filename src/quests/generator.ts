@@ -1,0 +1,83 @@
+import type { AgentId, ItemId, LocationId, TaskId, TaskStatus } from "../types.js";
+import type { ReplayBranch, RequestSnapshot } from "./replay.js";
+import type { Situation } from "./situations.js";
+
+interface Outcome {
+  branchId: string;
+  status: TaskStatus;
+  consumedItems: ItemId[];
+  playerCost: number;
+  npcCost: number;
+}
+
+export interface Quest {
+  id: string;
+  source: { taskId: TaskId; requesterId: AgentId; issuerId?: AgentId; tick: number };
+  motive: "guild_duty" | "personal_need";
+  obstacle: Omit<Situation, "planId">;
+  assistance: { reserveId: ItemId; pickup: "collect" | "handover"; eventIds: string[] };
+  participants: { playerId: AgentId; requesterId: AgentId; competitorId?: AgentId; storekeeperId?: AgentId };
+  deadlineTick: number;
+  success: { taskId: TaskId; status: "completed"; destinationId: LocationId; consumedItemId: ItemId; completedAtTick: number };
+  outcomes: { refusal: Outcome; help: Outcome };
+}
+
+function outcome(branch: ReplayBranch, taskId: TaskId): Outcome {
+  const { branchId, goals, consumedItems, playerCost, npcCost } = branch;
+  return { branchId, status: goals[taskId]!, consumedItems, playerCost, npcCost };
+}
+
+// Only the first request replayed from the common history can become a quest.
+export function generateQuest(fork: RequestSnapshot, refusal: ReplayBranch, trial: ReplayBranch) {
+  const { world, situation } = fork;
+  const { taskId, agentId: requesterId, tick } = situation;
+  const task = world.tasks[taskId];
+  const candidate = {
+    taskId, tick, eventIds: situation.eventIds, refusal: refusal.goals[taskId], trial: trial.goals[taskId],
+    interventionReason: trial.reason,
+  };
+  const reject = (reason: string) => ({ candidate: { ...candidate, reason }, quest: null });
+  if (!task?.targetLocationId || task.deadlineTick === undefined || !task.assignedAgentIds.includes(requesterId) ||
+      task.requiredDoseId !== situation.itemId || (task.status !== "blocked" && task.status !== "open")) {
+    return reject("invalid_request");
+  }
+  if (trial.endTick !== refusal.endTick) return reject("different_horizons");
+  if (candidate.trial === candidate.refusal) return reject("unchanged_goal");
+  if (refusal.decision !== "refuse" || trial.decision !== "help" || trial.status !== "delivered" ||
+      candidate.trial !== "completed" || !candidate.refusal) return reject("no_successful_delivery");
+
+  const events = trial.events.filter((event) => event.branchId === trial.branchId && event.taskId === taskId);
+  const accepted = events.find((e) => e.type === "player_request_accepted" && e.payload.requesterId === requesterId);
+  const playerId = accepted?.agentId;
+  const reserveId = accepted?.payload.reserveId;
+  if (!playerId || typeof reserveId !== "string" || reserveId === situation.itemId ||
+      accepted.tick !== tick || situation.eventIds.some((id) => !Array.isArray(accepted.payload.eventIds) ||
+        !accepted.payload.eventIds.includes(id))) return reject("missing_request");
+  const pickup = events.find((e) => e.payload.itemId === reserveId &&
+    ((e.type === "item_collected" && e.agentId === playerId) ||
+     (e.type === "item_transferred" && e.payload.recipientId === playerId)));
+  const delivered = events.find((e) => e.type === "task_completed" && e.agentId === playerId &&
+    e.payload.consumedItemId === reserveId);
+  if (!pickup || !delivered || pickup.tick < tick || delivered.tick <= pickup.tick || delivered.tick > trial.endTick ||
+      !trial.consumedItems.includes(reserveId)) return reject("unverified_delivery");
+  if (delivered.tick > task.deadlineTick) return reject("deadline");
+
+  const competitor = situation.competingTaskId && world.events.find((e) => e.branchId === situation.branchId &&
+    situation.eventIds.includes(e.id) && e.taskId === situation.competingTaskId && e.agentId);
+  const handover = pickup.type === "item_transferred";
+  const { planId: _planId, ...obstacle } = situation;
+  const quest: Quest = {
+    id: `quest-${taskId}-${tick}`,
+    source: { taskId, requesterId, issuerId: task.issuerId, tick },
+    motive: world.guildOrders[taskId] ? "guild_duty" : "personal_need",
+    obstacle,
+    assistance: { reserveId, pickup: handover ? "handover" : "collect", eventIds: [accepted.id, pickup.id, delivered.id] },
+    participants: { playerId, requesterId, competitorId: competitor ? competitor.agentId : undefined,
+      storekeeperId: handover ? pickup.agentId : undefined },
+    deadlineTick: task.deadlineTick,
+    success: { taskId, status: "completed", destinationId: task.targetLocationId,
+      consumedItemId: reserveId, completedAtTick: delivered.tick },
+    outcomes: { refusal: outcome(refusal, taskId), help: outcome(trial, taskId) },
+  };
+  return { candidate: { ...candidate, reason: null }, quest };
+}

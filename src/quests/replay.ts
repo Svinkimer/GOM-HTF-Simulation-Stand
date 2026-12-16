@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { runSimulation } from "../simulation.js";
+import { generateQuest } from "./generator.js";
 import type { ActionResult, SimulationOptions, SimulationRunHooks, SupplyShift, WorldState } from "../types.js";
 import type { Situation } from "./situations.js";
 
@@ -41,13 +42,15 @@ function replayBranch(options: EpisodeOptions, fork: RequestSnapshot, branchId: 
   };
 }
 
+export type ReplayBranch = ReturnType<typeof replayBranch>;
+
 export function runReplay(options: EpisodeOptions, alternative: Decision = "help",
                           hooks: Pick<SimulationRunHooks, "onProgress" | "onPlanningRequest"> = {}) {
   let fork: RequestSnapshot | undefined;
   const main = runSimulation({ ...options, playerDecision: undefined }, {
     ...hooks, onRequest(snapshot) { fork = snapshot; },
   });
-  if (!fork) return { main, comparison: null };
+  if (!fork) return { main, comparison: null, candidate: null, quest: null };
 
   const refusal = replayBranch(options, fork, "refusal", "refuse");
   const trial = replayBranch(options, fork, alternative === "help" ? "help" : "repeat-refusal", alternative);
@@ -58,5 +61,5 @@ export function runReplay(options: EpisodeOptions, alternative: Decision = "help
     targetChanged: changedGoals.includes(fork.situation.taskId),
     costDifference: trial.npcCost + trial.playerCost - (refusal.npcCost + refusal.playerCost),
   };
-  return { main, comparison };
+  return { main, comparison, ...generateQuest(fork, refusal, trial) };
 }
