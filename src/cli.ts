@@ -41,7 +41,7 @@ export function runCli(argv: string[]): number {
         else {
           const { taskId, tick } = pair.situation;
           console.log(`Request at tick ${tick} for ${taskId}`);
-          console.log(replay.quest ? `Quest: ${replay.quest.id}, deadline ${replay.quest.deadlineTick}`
+          console.log(replay.quest ? `Quest: ${replay.quest.id}, deadline ${replay.quest.deadlineTick}, contributing NPCs: ${replay.quest.involvement.count}`
             : `No quest: ${replay.candidate?.reason}`);
           for (const branch of [pair.refusal, pair.trial]) {
             const cost = branch.npcCost + branch.playerCost;

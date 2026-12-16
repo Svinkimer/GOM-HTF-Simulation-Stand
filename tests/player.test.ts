@@ -1,11 +1,30 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { measureInvolvement } from "../src/quests/involvement.js";
 import { advanceIntervention, receiveRequest } from "../src/quests/player.js";
 import { runReplay } from "../src/quests/replay.js";
 import { runSimulation } from "../src/simulation.js";
 import { applyAction, finishWorldTick } from "../src/world.js";
 
 const options = { ai: "gom-htf", iterations: 18, agents: 4, locations: 6, seed: "a" } as const;
+
+test("quest involvement counts each actor once and requires evidence for the handover", () => {
+  const { main, comparison, quest } = runReplay({ ...options, scenario: "medicine-storekeeper" });
+  assert.ok(quest && comparison);
+  const { count, contributors } = quest.involvement;
+  assert.equal(count, 2);
+  assert.deepEqual(contributors.map((c) => c.agentId), ["agent-1", "agent-4"]);
+  assert.deepEqual(contributors[0]!.evidence.map((e) => e.type), ["guild_order_accepted", "item_collected"]);
+  const transfer = comparison.trial.events.find((e) => e.type === "item_transferred")!;
+  assert.deepEqual(contributors[1]!.evidence, [{ branchId: "help", eventId: transfer.id, type: transfer.type }]);
+
+  const history = { ...main.world, events: main.world.events.slice(0, comparison.sharedEventCount) };
+  const mentions = Array.from({ length: 5 }, (_, i) => ({ ...transfer, id: `mention-${i}`, type: "plan_built" }));
+  const withoutIssue = comparison.trial.events.filter((e) => e.id !== transfer.id);
+  const result = measureInvolvement(quest, history, [...withoutIssue, ...mentions, { ...transfer, branchId: "refusal" }]);
+  assert.equal(result.count, 1);
+  assert.deepEqual(result.contributors, [contributors[0]]);
+});
 
 test("replay isolates both outcomes and reproduces refusal from the same request", () => {
   const run = { ...options, scenario: "medicine-shortage" };

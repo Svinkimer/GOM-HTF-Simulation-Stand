@@ -1,6 +1,7 @@
 import type { AgentId, ItemId, LocationId, TaskId, TaskStatus } from "../types.js";
 import type { ReplayBranch, RequestSnapshot } from "./replay.js";
 import type { Situation } from "./situations.js";
+import { measureInvolvement, type Involvement } from "./involvement.js";
 
 interface Outcome {
   branchId: string;
@@ -11,6 +12,7 @@ interface Outcome {
 }
 
 export interface Quest {
+  involvement: Involvement;
   id: string;
   source: { taskId: TaskId; requesterId: AgentId; issuerId?: AgentId; tick: number };
   motive: "guild_duty" | "personal_need";
@@ -66,7 +68,7 @@ export function generateQuest(fork: RequestSnapshot, refusal: ReplayBranch, tria
     situation.eventIds.includes(e.id) && e.taskId === situation.competingTaskId && e.agentId);
   const handover = pickup.type === "item_transferred";
   const { planId: _planId, ...obstacle } = situation;
-  const quest: Quest = {
+  const record: Omit<Quest, "involvement"> = {
     id: `quest-${taskId}-${tick}`,
     source: { taskId, requesterId, issuerId: task.issuerId, tick },
     motive: world.guildOrders[taskId] ? "guild_duty" : "personal_need",
@@ -79,5 +81,6 @@ export function generateQuest(fork: RequestSnapshot, refusal: ReplayBranch, tria
       consumedItemId: reserveId, completedAtTick: delivered.tick },
     outcomes: { refusal: outcome(refusal, taskId), help: outcome(trial, taskId) },
   };
+  const quest: Quest = { ...record, involvement: measureInvolvement(record, world, trial.events) };
   return { candidate: { ...candidate, reason: null }, quest };
 }
