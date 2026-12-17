@@ -1,12 +1,31 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { computeBenchmarkMetrics, normalizedSequenceDistance } from "../src/metrics.js";
+import { computeQuestMetrics, questStructure } from "../src/quests/metrics.js";
+import { runReplay } from "../src/quests/replay.js";
 import type { AiPlan, ScenarioConfig, WorldState } from "../src/types.js";
 
 test("normalizedSequenceDistance returns a normalized edit distance", () => {
   assert.equal(normalizedSequenceDistance(["move", "collect"], ["move", "collect"]), 0);
   assert.equal(normalizedSequenceDistance(["move"], ["collect"]), 1);
   assert.equal(normalizedSequenceDistance(["move", "collect"], ["move", "trade"]), 0.5);
+});
+
+test("quest diversity retains repeated observations and measures a handover as one insertion", () => {
+  const options = { ai: "gom-htf", iterations: 18, agents: 4, locations: 6, seed: "a" } as const;
+  const direct = runReplay({ ...options, scenario: "medicine-shortage" }).quest!;
+  const guarded = runReplay({ ...options, scenario: "medicine-storekeeper" }).quest!;
+  const renamed = structuredClone(direct);
+  renamed.obstacle.agentId = renamed.participants.requesterId = renamed.source.requesterId = "other";
+  renamed.structure = questStructure(renamed);
+  assert.deepEqual(direct.structure, ["competition", "blockage", "delivery"]);
+  assert.equal(computeQuestMetrics([]).diversity, null);
+  assert.equal(computeQuestMetrics([null, direct]).diversity, null);
+  assert.equal(computeQuestMetrics([direct, renamed]).diversity, 0);
+  assert.equal(computeQuestMetrics([direct, guarded]).diversity, 1 / 4);
+  assert.deepEqual(computeQuestMetrics([direct, renamed, guarded, null]), {
+    episodes: 4, quests: 3, pairs: 3, diversity: 1 / 6, averageInvolvement: 2, questFrequency: 3 / 4,
+  });
 });
 
 test("computeBenchmarkMetrics calculates first-semester benchmark values", () => {
