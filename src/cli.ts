@@ -1,4 +1,5 @@
 import { listAiPlugins, normalizePluginId } from "./plugins.js";
+import { formatDemo } from "./demo.js";
 import { runReplay } from "./quests/replay.js";
 import { DEFAULT_SCENARIO, listScenarios } from "./scenario.js";
 import { defaultSimulationOptions, runSimulation } from "./simulation.js";
@@ -20,6 +21,19 @@ export function runCli(argv: string[]): number {
     }
     if (argv.includes("--list-ai")) {
       printPluginList();
+      return 0;
+    }
+
+    if (argv.includes("--demo")) {
+      const { simulation, json } = parseCliArgs([
+        "--ai=gom-htf", "--scenario=medicine-storekeeper", "--seed=b", "--iterations=18",
+        ...argv.filter((arg) => arg !== "--demo"),
+      ]);
+      if (!simulation.scenario?.startsWith("medicine-") || simulation.playerDecision) {
+        throw new Error("Демонстрация сравнивает помощь и отказ в сценариях medicine-*. Используйте --player=compare.");
+      }
+      const replay = runReplay(simulation);
+      console.log(json ? JSON.stringify(replay, null, 2) : formatDemo(replay));
       return 0;
     }
 
@@ -124,6 +138,8 @@ function printHelp(): void {
   console.log(`Quest AI Lab Stand
 
 Usage:
+  npm run demo
+  npm run --silent demo -- --scenario=medicine-control --json
   npm run simulate -- --ai=goap --iterations=250 --agents=40 --locations=12 --seed=nir-semester-2
   npm run simulate -- --ai=gom-htf --scenario=medicine-control --iterations=18 --seed=a --json
   npm run simulate -- --ai=gom-htf --scenario=medicine-storekeeper --iterations=18 --seed=a --player=help
