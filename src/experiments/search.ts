@@ -17,7 +17,7 @@ export interface PlanningRequest {
   replan?: PlanningTrace["replan"];
 }
 
-function measure(request: PlanningRequest, mode: SearchMode) {
+export function measureSearch(request: PlanningRequest, mode: SearchMode) {
   const { attemptId, scenario, world, intentions, limits } = structuredClone(request);
   const plugin = new GomHtfPlugin();
   const context = { scenario, tick: world.tick, searchMode: mode, searchLimits: limits };
@@ -48,10 +48,14 @@ function measure(request: PlanningRequest, mode: SearchMode) {
   return { attempt, calls };
 }
 
-export function replaySearch(request: PlanningRequest) {
+export function searchOrder(attemptId: number, repeat = 0) {
   const modes: SearchMode[] = ["bfs", "bfs-visited"];
-  if (request.attemptId % 2 === 0) modes.reverse();
-  return modes.map((mode) => measure(request, mode));
+  if ((attemptId + repeat) % 2 === 0) modes.reverse();
+  return modes;
+}
+
+export function replaySearch(request: PlanningRequest) {
+  return searchOrder(request.attemptId).map((mode) => measureSearch(request, mode));
 }
 
 export function runSearchExperiment(options: Omit<SimulationOptions, "ai">, outputDir?: string) {

@@ -1,0 +1,11 @@
+{
+  "phase": "pilot",
+  "scenarios": ["medicine-control", "medicine-shortage", "medicine-disruption", "medicine-storekeeper"],
+  "architectures": ["scripted", "goap", "htn", "ghtn", "ma-htn", "gom-htf"],
+  "warmupSeeds": ["warmup-01"],
+  "seeds": ["pilot-01", "pilot-02", "pilot-03"],
+  "iterations": 18,
+  "gomMode": "bfs-visited",
+  "limits": { "maxDepth": 16, "maxExpansions": 256 },
+  "searchRepeats": 3
+}

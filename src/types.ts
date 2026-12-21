@@ -352,6 +352,8 @@ export interface ActionResult extends PlanStepRef {
 }
 
 export interface SimulationOptions {
+  searchMode?: import("./search/bfs.js").SearchMode;
+  searchLimits?: import("./search/bfs.js").SearchLimits;
   playerDecision?: "help" | "refuse";
   scenario?: string;
   ai: AiPluginId;
