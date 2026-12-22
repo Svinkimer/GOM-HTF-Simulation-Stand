@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { change, median, questTables, type Episode } from "../src/analysis/tables.js";
 import { computeBenchmarkMetrics, normalizedSequenceDistance } from "../src/metrics.js";
 import { computeQuestMetrics, questStructure } from "../src/quests/metrics.js";
 import { runReplay } from "../src/quests/replay.js";
@@ -26,6 +27,24 @@ test("quest diversity retains repeated observations and measures a handover as o
   assert.deepEqual(computeQuestMetrics([direct, renamed, guarded, null]), {
     episodes: 4, quests: 3, pairs: 3, diversity: 1 / 6, averageInvolvement: 2, questFrequency: 3 / 4,
   });
+});
+
+test("report compares D and N with independent baselines and distinguishes zero from missing", () => {
+  const options = { ai: "gom-htf", iterations: 18, agents: 4, locations: 6, seed: "a" } as const;
+  const a = runReplay({ ...options, scenario: "medicine-shortage" }).quest!;
+  const b = runReplay({ ...options, scenario: "medicine-storekeeper" }).quest!;
+  const rows: Episode[] = [];
+  for (const [ai, quests] of Object.entries({ goap: [a, b], htn: [a, a], "gom-htf": [a, a] })) {
+    quests.forEach((quest, i) => rows.push({ ai, seed: String(i), scenario: "example", status: "ok", candidate: {},
+      quest: { ...quest, involvement: { ...quest.involvement, count: ai === "htn" ? 4 : 2 } } }));
+  }
+  const gom = questTables("all", rows, ["goap", "htn", "gom-htf"]).quests.at(-1)!;
+  assert.equal(gom.bestD, "goap");
+  assert.equal(gom.bestN, "htn");
+  assert.equal(gom.deltaDPercent, -100);
+  assert.equal(gom.deltaNPercent, -50);
+  assert.deepEqual(change(2, 0), { difference: 2, percent: null, reason: "zero_baseline" });
+  assert.equal(change(median([100, 4, 6, 2]), 4).percent, 25);
 });
 
 test("computeBenchmarkMetrics calculates first-semester benchmark values", () => {
