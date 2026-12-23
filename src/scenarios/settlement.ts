@@ -6,12 +6,18 @@ import { addTask } from "../world.js";
 import type { AgentId, LocationId, SkillTag, Stock, WorldState } from "../types.js";
 
 export interface SettlementConfig {
+  toolDurability: number;
+  harvestInterval: number;
+  harvestYield: number;
+  manualYield: number;
   hungerPerTick: number;
   hungerThreshold: number;
   mealRelief: number;
   marketInterval: number;
   householdFood: [number, number];
   householdStock: Stock;
+  // Per-family overrides of householdStock.tools, including zero.
+  householdTools: Record<string, number>;
   smithyStock: Stock;
   merchantStock: Stock;
   warehouseStock: Stock;
@@ -19,6 +25,9 @@ export interface SettlementConfig {
 }
 
 export interface SettlementState {
+  farming: Pick<SettlementConfig, "toolDurability" | "harvestInterval" | "harvestYield" | "manualYield">;
+  nextHarvestTick: Record<string, number>;
+  toolUsesLeft: Record<string, number>;
   lastHungerTick?: number;
   households: Record<string, { home: LocationId; adults: AgentId[]; children: AgentId[] }>;
   stocks: Record<string, Stock>;
@@ -32,8 +41,10 @@ export interface SettlementEvent {
 }
 
 const defaults: SettlementConfig = {
+  toolDurability: 3, harvestInterval: 8, harvestYield: 3, manualYield: 1,
   hungerPerTick: 5, hungerThreshold: 70, mealRelief: 45,
   marketInterval: 6, householdFood: [1, 3], householdStock: { grain: 2, tools: 1, money: 4 },
+  householdTools: {},
   smithyStock: { iron: 1, wood: 2 }, merchantStock: { food: 3, grain: 2, money: 8 },
   warehouseStock: { weapons: 1, medicine: 2, wood: 3 }, treasury: 10,
 };
@@ -90,6 +101,9 @@ export function createSettlement(options: ScenarioBuildOptions, world: WorldStat
   const settings = structuredClone({ ...defaults, ...options.settlement });
   const { marketInterval, householdFood, householdStock, smithyStock, merchantStock, warehouseStock, treasury } = settings;
   const [minFood, maxFood] = householdFood;
+  const { toolDurability, harvestInterval, harvestYield, manualYield } = settings;
+  if ([toolDurability, harvestInterval, harvestYield, manualYield].some((n) => !Number.isSafeInteger(n) || n < 1)
+      || manualYield > harvestYield) throw new Error("Invalid farming configuration");
   const { hungerPerTick, hungerThreshold, mealRelief } = settings;
   // A single serving must satisfy even a resident who waited at maximum hunger.
   if ([hungerPerTick, hungerThreshold, mealRelief].some((n) => !Number.isInteger(n) || n < 1 || n > 100)
@@ -99,9 +113,11 @@ export function createSettlement(options: ScenarioBuildOptions, world: WorldStat
 
   world.rules = "settlement";
   const settlement: SettlementState = {
+    farming: { toolDurability, harvestInterval, harvestYield, manualYield },
+    nextHarvestTick: {}, toolUsesLeft: {},
     households: {},
     appliedOperations: [],
-    stocks: { smithy: { ...smithyStock }, merchant: { ...merchantStock }, warehouse: { ...warehouseStock },
+    stocks: { woodcutter: {}, miner: {}, smithy: { ...smithyStock }, merchant: { ...merchantStock }, warehouse: { ...warehouseStock },
       treasury: { money: treasury } },
   };
   world.settlement = settlement;
@@ -144,7 +160,12 @@ export function createSettlement(options: ScenarioBuildOptions, world: WorldStat
     }
     resident(child, `Ребёнок ${number}`, home, ["child"]);
     settlement.households[id] = { home, adults, children: [child] };
+    settlement.nextHarvestTick[id] = 0;
     settlement.stocks[id] = { food: stock.int(minFood, maxFood), ...householdStock };
+  }
+  for (const [id, tools] of Object.entries(settings.householdTools)) {
+    if (!Object.hasOwn(settlement.households, id)) throw new Error(`Unknown household: ${id}`);
+    settlement.stocks[id]!.tools = tools;
   }
   validateStocks(settlement.stocks);
   resident("smith", "Кузнец", "smithy", ["smith"], ["craft"]);

@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { makeEvent } from "./events.js";
 import { applyStock, prepareStock } from "./settlement/stock.js";
+import { applyProduction, productionError } from "./settlement/production.js";
 import { confirmGuildDelivery, expireGuildOrders } from "./social.js";
 export { makeEvent } from "./events.js";
 import type {
@@ -219,6 +220,14 @@ export function isMeal(task: SimTask): boolean {
 }
 
 export function canApplyAction(action: SimAction, world: WorldState): { ok: true } | { ok: false; reason: string } {
+  const production = action.effects.find((effect) => effect.kind === "production");
+  if (production) {
+    if (action.actionType !== "work" || action.taskType !== production.recipe || action.effects.length !== 1) {
+      return { ok: false, reason: "invalid_production" };
+    }
+    const error = productionError(world, action.agentId, production.recipe);
+    if (error) return { ok: false, reason: error };
+  }
   const operations = action.effects.filter((effect) => effect.kind === "stockOperation");
   if (world.rules === "settlement") {
     const task = action.taskId && world.tasks[action.taskId];
@@ -300,6 +309,8 @@ export function applyEffect(
 ): WorldEvent | null {
   const agentId = "agentId" in effect ? effect.agentId ?? defaultAgentId : defaultAgentId;
   switch (effect.kind) {
+    case "production":
+      return agentId ? applyProduction(world, agentId, effect.recipe, actionId, taskId) : null;
     case "stockOperation":
       return agentId ? applyStock(world, agentId, effect, actionId, taskId) : null;
     case "moveAgent": {

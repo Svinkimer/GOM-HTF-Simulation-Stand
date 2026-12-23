@@ -3,7 +3,8 @@ import test from "node:test";
 import { parseArgs, parseCliArgs } from "../src/cli.js";
 import { createAiPlugin, listAiPlugins, normalizePluginId } from "../src/plugins.js";
 import { createScenario } from "../src/scenario.js";
-import { applyAction } from "../src/world.js";
+import { productionAction, type Recipe } from "../src/settlement/production.js";
+import { advanceWorldTick, applyAction, canApplyAction, finishWorldTick, moveAgent } from "../src/world.js";
 import { runSimulation } from "../src/simulation.js";
 import type { AiPluginId, BenchmarkMetrics, SimAction, SimulationProgress, StockMovement } from "../src/types.js";
 
@@ -116,6 +117,159 @@ test("parents share one recurring meal task and spend one serving per child feed
   assert.ok(applyAction(next, world).success);
   assert.equal(child.needs.food, 30);
   assert.equal(stock.food, 0);
+});
+
+test("settlement production balances raw materials, shared tool wear and meals", () => {
+  const { world } = createScenario({ seed: "production", iterations: 10, agentCount: 16, locationCount: 12,
+    settlement: { harvestInterval: 1, householdFood: [0, 0], householdStock: {}, smithyStock: {} } }, "settlement");
+  const { stocks, toolUsesLeft } = world.settlement!;
+  const family = stocks["family-1"]!;
+  const work = (actor: string, recipe: Recipe) => applyAction(productionAction(world, actor, recipe), world);
+  assert.equal(work("miner", "forge_tool").reason, "wrong_role");
+  assert.ok(work("miner", "mine_iron").success);
+  assert.ok(work("woodcutter", "chop_wood").success);
+  function transfer(from: string, to: string, resource: "iron" | "wood" | "tools") {
+    const id = `transfer-${resource}`;
+    assert.ok(applyAction({
+      id, agentId: from === "smithy" ? "smith" : from, name: id, actionType: "trade", taskType: "transfer",
+      targetAgentIds: [], semanticTags: [], preconditions: [], expectedLiterals: [], cost: 1, narrativeRisk: 0,
+      effects: [{ kind: "stockOperation", operationId: id, movements: [{ kind: "transfer", from, to, resource, quantity: 1 }] }],
+    }, world).success);
+  }
+  world.tick++;
+  transfer("miner", "smithy", "iron");
+  transfer("woodcutter", "smithy", "wood");
+  const alternative = structuredClone(world);
+  assert.ok(applyAction(productionAction(alternative, "smith", "forge_weapon"), alternative).success);
+  assert.deepEqual(alternative.settlement!.stocks.smithy, { iron: 0, wood: 0, weapons: 1 });
+  assert.ok(work("smith", "forge_tool").success);
+  world.tick++;
+  assert.equal(work("smith", "forge_weapon").reason, "insufficient_stock");
+  assert.deepEqual(stocks.smithy, { iron: 0, wood: 0, tools: 1 });
+  transfer("smithy", "family-1", "tools");
+  const first = "family-1-adult-1", second = "family-1-adult-2";
+  assert.equal(work(first, "harvest").reason, "wrong_location");
+  moveAgent(world, first, "field");
+  moveAgent(world, second, "field");
+  for (const actor of [first, second, first]) {
+    world.tick++;
+    assert.ok(work(actor, "harvest").success);
+  }
+  assert.equal(toolUsesLeft["family-1"], 0);
+  assert.deepEqual(family, { tools: 0, grain: 9, food: 0 });
+  world.tick++;
+  assert.ok(work(second, "harvest").success);
+  assert.equal(family.grain, 10);
+  moveAgent(world, first, "home1");
+  world.tick++;
+  assert.ok(work(first, "cook").success);
+  assert.deepEqual(family, { tools: 0, grain: 9, food: 2 });
+});
+
+test("one harvest per plot survives either turn order and leaves the other plot available", () => {
+  const { world } = createScenario({ seed: "plots", iterations: 10, agentCount: 16, locationCount: 12,
+    settlement: { harvestInterval: 3, householdTools: { "family-2": 0 } } }, "settlement");
+  const state = world.settlement!;
+  const adults = state.households["family-1"]!.adults;
+  const neighbor = state.households["family-2"]!.adults[0]!;
+  for (const id of [...adults, neighbor]) moveAgent(world, id, "field");
+  const balances = [];
+  for (const order of [adults, [...adults].reverse()]) {
+    const copy = structuredClone(world);
+    const plot = copy.settlement!;
+    const [first, second] = order.map((id) => productionAction(copy, id, "harvest"));
+    assert.ok(canApplyAction(first!, copy).ok && canApplyAction(second!, copy).ok);
+    const result = applyAction(first!, copy);
+    assert.ok(result.success);
+    const event = result.events.find((e) => e.type === "stock_changed")!;
+    assert.equal(event.payload.nextHarvestTick, 3);
+    assert.equal(event.payload.toolUsesLeft, 2);
+    const after = structuredClone(plot);
+    assert.equal(applyAction(second!, copy).reason, "harvest_not_ready");
+    assert.deepEqual(plot, after);
+    assert.ok(applyAction(productionAction(copy, neighbor, "harvest"), copy).success);
+    assert.equal(plot.stocks["family-2"]!.grain, 3);
+    assert.equal(plot.stocks["family-2"]!.tools, 0);
+    copy.tick = 2;
+    assert.equal(applyAction(productionAction(copy, order[1]!, "harvest"), copy).reason, "harvest_not_ready");
+    assert.equal(plot.nextHarvestTick["family-1"], 3);
+    copy.tick = 3;
+    assert.ok(applyAction(productionAction(copy, order[1]!, "harvest"), copy).success);
+    assert.equal(plot.toolUsesLeft["family-1"], 1);
+    assert.equal(plot.nextHarvestTick["family-1"], 6);
+    assert.deepEqual(plot.stocks["family-1"], { food: state.stocks["family-1"]!.food, grain: 8, tools: 0, money: 4 });
+    balances.push(plot.stocks);
+  }
+  assert.deepEqual(balances[0], balances[1]);
+});
+
+test("invalid farming settings and a rejected harvest cannot change the crop or tool", () => {
+  const options = { seed: "invalid-plot", iterations: 10, agentCount: 16, locationCount: 12 };
+  for (const harvestInterval of [0, -1, 1.5, Infinity]) {
+    assert.throws(() => createScenario({ ...options, settlement: { harvestInterval } }, "settlement"),
+      /Invalid farming configuration/);
+  }
+  const invalidTools: Record<string, number>[] = [{ "family-1": -1 }, { "family-2": 0.5 }, { "family-3": 1 }];
+  for (const householdTools of invalidTools) {
+    assert.throws(() => createScenario({ ...options, settlement: { householdTools } }, "settlement"),
+      /Invalid stock|Unknown household/);
+  }
+  const { world } = createScenario({ ...options, settlement: { householdStock: { grain: Number.MAX_SAFE_INTEGER, tools: 1 } } }, "settlement");
+  const actor = "family-1-adult-1";
+  moveAgent(world, actor, "field");
+  const before = structuredClone(world.settlement);
+  assert.equal(applyAction(productionAction(world, actor, "harvest"), world).reason, "stock_overflow");
+  assert.deepEqual(world.settlement, before);
+});
+
+test("a tool lets a family feed all three residents before the next harvest", () => {
+  const { world, config, initialConditions, onTick } = createScenario({
+    seed: "family-food", iterations: 6, agentCount: 16, locationCount: 12,
+    settlement: { harvestInterval: 8, harvestYield: 2, manualYield: 1, householdFood: [0, 0],
+      householdStock: {}, householdTools: { "family-1": 1, "family-2": 0 } },
+  }, "settlement");
+  const state = world.settlement!;
+  const plugin = createAiPlugin("scripted");
+  plugin.initialize(world, config);
+  for (const { adults, children } of Object.values(state.households)) {
+    for (const id of adults) world.agents[id]!.needs.food = 60;
+    world.agents[children[0]!]!.needs.food = 65;
+  }
+
+  // Test policy only: the first adult farms, either adult cooks or serves a meal at home.
+  for (let tick = 0; tick < config.iterations; tick++) {
+    world.tick = tick;
+    advanceWorldTick(world, onTick!(world));
+    for (const id of initialConditions!.turnOrder!) {
+      const family = Object.keys(state.households).find((key) => state.households[key]!.adults.includes(id));
+      if (!family) continue;
+      const { home, adults } = state.households[family]!;
+      const stock = state.stocks[family]!;
+      const atField = world.agents[id]!.locationId === "field";
+      const ready = tick >= state.nextHarvestTick[family]!;
+      const food = stock.food ?? 0, grain = stock.grain ?? 0;
+      let action: SimAction | undefined;
+      if (atField && ready) action = productionAction(world, id, "harvest");
+      else if (!atField && food && world.agents[id]!.activeTasks.length) {
+        action = plugin.buildPlan(id, world, { tick, scenario: config }).actions[0];
+      } else if (!atField && food <= 1 && grain) action = productionAction(world, id, "cook");
+      else if (atField || (id === adults[0] && !grain && food <= 2 && tick + 1 >= state.nextHarvestTick[family]!)) {
+        const to = atField ? home : "field";
+        action = { id: `move-${id}-${tick}`, agentId: id, name: "Move", actionType: "move", taskType: "move",
+          targetLocationId: to, targetAgentIds: [], semanticTags: [], preconditions: [], expectedLiterals: [],
+          cost: 1, narrativeRisk: 0, effects: [{ kind: "moveAgent", to }] };
+      }
+      if (action) assert.ok(applyAction(action, world).success);
+    }
+    finishWorldTick(world);
+  }
+
+  const meals = (family: string) => Object.values(world.tasks).filter((task) => task.ownerId === family);
+  assert.deepEqual(meals("family-1").map((task) => task.status), ["completed", "completed", "completed"]);
+  assert.deepEqual(meals("family-2").map((task) => task.status), ["completed", "completed", "open"]);
+  assert.equal(state.stocks["family-1"]!.food, 1);
+  assert.equal(state.stocks["family-2"]!.food, 0);
+  assert.deepEqual(state.nextHarvestTick, { "family-1": 9, "family-2": 9 });
 });
 
 test("settlement exchanges commit all balances once or leave every effect unapplied", () => {
