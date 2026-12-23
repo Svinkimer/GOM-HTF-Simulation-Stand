@@ -160,7 +160,22 @@ export type WorldPredicate =
   | { kind: "relationAtLeast"; sourceId?: AgentId; targetId: AgentId; trust: number }
   | { kind: "resourceAtLeast"; locationId: LocationId; resource: string; value: number };
 
+export const stockResources = ["grain", "food", "wood", "iron", "tools", "weapons", "medicine", "money"] as const;
+export type Resource = typeof stockResources[number];
+export type Stock = Partial<Record<Resource, number>>;
+export type StockMovement = { resource: Resource; quantity: number } & (
+  | { kind: "transfer"; from: string; to: string }
+  | { kind: "consume"; from: string }
+  | { kind: "produce"; to: string }
+);
+export interface StockOperation {
+  kind: "stockOperation";
+  operationId: string;
+  movements: StockMovement[];
+}
+
 export type WorldEffect =
+  | StockOperation
   | { kind: "moveAgent"; agentId?: AgentId; to: LocationId }
   | { kind: "transferItemToAgent"; agentId?: AgentId; itemId: ItemId }
   | { kind: "completeTask"; taskId: TaskId; completedBy?: AgentId }

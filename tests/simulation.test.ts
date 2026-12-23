@@ -5,7 +5,7 @@ import { createAiPlugin, listAiPlugins, normalizePluginId } from "../src/plugins
 import { createScenario } from "../src/scenario.js";
 import { applyAction } from "../src/world.js";
 import { runSimulation } from "../src/simulation.js";
-import type { AiPluginId, BenchmarkMetrics, SimulationProgress } from "../src/types.js";
+import type { AiPluginId, BenchmarkMetrics, SimAction, SimulationProgress, StockMovement } from "../src/types.js";
 
 const implementedPlugins: AiPluginId[] = ["scripted", "goap", "htn", "ghtn", "ma-htn", "gom-htf"];
 
@@ -83,6 +83,43 @@ test("settlement preserves households, supplies, turn order and calendar across 
   assert.deepEqual(changed.world, initial.world);
   assert.deepEqual(changed.turnOrder, initial.turnOrder);
   assert.equal(changed.schedule.length, 4);
+});
+
+test("settlement exchanges commit all balances once or leave every effect unapplied", () => {
+  const { world } = createScenario({ seed: "stock", iterations: 2, agentCount: 16, locationCount: 12,
+    settlement: { householdFood: [0, 0], merchantStock: { food: 1, money: 0 } } }, "settlement");
+  const state = world.settlement!;
+  function purchase(family: string, extra: StockMovement[] = []): SimAction {
+    const id = "buy-" + family;
+    return {
+      id, agentId: state.households[family]!.adults[0]!, name: "Buy food", actionType: "trade", taskType: "buy",
+      targetAgentIds: [], semanticTags: [], preconditions: [], expectedLiterals: [], cost: 1, narrativeRisk: 0,
+      effects: [{ kind: "addFact", fact: { key: id, weight: 1 } }, { kind: "stockOperation", operationId: id,
+        movements: [
+          { kind: "transfer", from: family, to: "merchant", resource: "money", quantity: 2 },
+          { kind: "transfer", from: "merchant", to: family, resource: "food", quantity: 1 },
+          ...extra,
+        ] }],
+    };
+  }
+  const before = structuredClone(state);
+  const duplicate = purchase("family-1", [{ kind: "transfer", from: "merchant", to: "family-2", resource: "food", quantity: 1 }]);
+  assert.equal(applyAction(duplicate, world).reason, "insufficient_stock");
+  assert.deepEqual(state, before);
+  const first = purchase("family-1");
+  const result = applyAction(first, world);
+  assert.ok(result.success);
+  const event = result.events.find((e) => e.type === "stock_changed")!;
+  assert.equal(event.executorId, first.agentId);
+  assert.equal(event.payload.operationId, first.id);
+  assert.equal(state.stocks["family-1"]!.food, 1);
+  assert.equal(state.stocks["family-1"]!.money, 2);
+  assert.deepEqual(state.stocks.merchant, { food: 0, money: 2 });
+  const after = structuredClone(state);
+  assert.equal(applyAction(first, world).reason, "duplicate_operation");
+  assert.equal(applyAction(purchase("family-2"), world).reason, "insufficient_stock");
+  assert.deepEqual(state, after);
+  assert.deepEqual(world.facts.filter((f) => f.key.startsWith("buy-")).map((f) => f.key), [first.id]);
 });
 
 for (const ai of implementedPlugins) {

@@ -20,7 +20,8 @@ export interface SearchState {
 // route taken to reach this state do not affect the local action rules.
 export function stateKey({ world, task, entrySatisfied }: SearchState): string {
   const { tick, rules, agents, locations, items, tasks, facts, guildOrders } = world;
-  return JSON.stringify([task, entrySatisfied, tick, rules, agents, locations, items, tasks, facts, guildOrders, world.playerRequest]);
+  return JSON.stringify([task, entrySatisfied, tick, rules, agents, locations, items, tasks, facts, guildOrders,
+    world.playerRequest, world.settlement]);
 }
 
 export function searchTaskForStep(taskId: TaskId, step: MethodNode): SearchTask {

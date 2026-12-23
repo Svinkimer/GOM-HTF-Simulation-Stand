@@ -1,4 +1,5 @@
 import { makeEvent } from "./events.js";
+import { applyStock, prepareStock } from "./settlement/stock.js";
 import { confirmGuildDelivery, expireGuildOrders } from "./social.js";
 export { makeEvent } from "./events.js";
 import type {
@@ -212,6 +213,12 @@ function allowedMedicineAction(action: SimAction, world: WorldState): boolean {
 }
 
 export function canApplyAction(action: SimAction, world: WorldState): { ok: true } | { ok: false; reason: string } {
+  const operations = action.effects.filter((effect) => effect.kind === "stockOperation");
+  if (operations.length > 1) return { ok: false, reason: "multiple_stock_operations" };
+  if (operations[0]) {
+    const changes = prepareStock(world, action.agentId, operations[0]);
+    if (typeof changes === "string") return { ok: false, reason: changes };
+  }
   if (world.rules === "medicine" && !allowedMedicineAction(action, world)) {
     return { ok: false, reason: "Action unavailable for this medicine task" };
   }
@@ -244,6 +251,8 @@ export function applyAction(action: SimAction, world: WorldState): ActionResult 
       && action.targetItemId === task.requiredDoseId ? medicineObstacle(task, world, action.agentId) : undefined;
     const failed = makeEvent(world, "action_failed", `${action.name} failed: ${validation.reason}`,
       action.agentId, action.id, action.taskId, { reason: validation.reason, obstacle, itemId: action.targetItemId });
+    const operation = action.effects.find((effect) => effect.kind === "stockOperation");
+    if (operation) failed.payload.operationId = operation.operationId;
     events.push({ ...failed, ...trace });
     world.events.push(...events);
     return { ...step, tick: world.tick, action, success: false, reason: validation.reason, events };
@@ -271,6 +280,8 @@ export function applyEffect(
 ): WorldEvent | null {
   const agentId = "agentId" in effect ? effect.agentId ?? defaultAgentId : defaultAgentId;
   switch (effect.kind) {
+    case "stockOperation":
+      return agentId ? applyStock(world, agentId, effect, actionId, taskId) : null;
     case "moveAgent": {
       if (!agentId) return null;
       moveAgent(world, agentId, effect.to);

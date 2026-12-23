@@ -1,10 +1,8 @@
 import { makeEvent } from "../events.js";
 import { Rng } from "../random.js";
 import type { ScenarioBuildOptions, ScenarioBuildResult } from "../scenario.js";
-import type { AgentId, LocationId, SkillTag, WorldState } from "../types.js";
-
-type Resource = "grain" | "food" | "wood" | "iron" | "tools" | "weapons" | "medicine" | "money";
-type Stock = Partial<Record<Resource, number>>;
+import { validateStocks } from "../settlement/stock.js";
+import type { AgentId, LocationId, SkillTag, Stock, WorldState } from "../types.js";
 
 export interface SettlementConfig {
   marketInterval: number;
@@ -19,6 +17,7 @@ export interface SettlementConfig {
 export interface SettlementState {
   households: Record<string, { home: LocationId; adults: AgentId[]; children: AgentId[] }>;
   stocks: Record<string, Stock>;
+  appliedOperations: string[];
 }
 
 export interface SettlementEvent {
@@ -52,15 +51,15 @@ export function createSettlement(options: ScenarioBuildOptions, world: WorldStat
   const settings = structuredClone({ ...defaults, ...options.settlement });
   const { marketInterval, householdFood, householdStock, smithyStock, merchantStock, warehouseStock, treasury } = settings;
   const [minFood, maxFood] = householdFood;
-  const quantities = [minFood, maxFood, treasury, ...[householdStock, smithyStock, merchantStock, warehouseStock]
-    .flatMap((stock) => Object.values(stock))];
   if (!Number.isSafeInteger(marketInterval) || marketInterval < 1 || minFood > maxFood ||
-      quantities.some((n) => !Number.isSafeInteger(n) || n < 0)) throw new Error("Invalid settlement configuration");
+      [minFood, maxFood].some((n) => !Number.isSafeInteger(n) || n < 0)) throw new Error("Invalid settlement configuration");
 
   world.rules = "settlement";
   const settlement: SettlementState = {
     households: {},
-    stocks: { smithy: smithyStock, merchant: merchantStock, warehouse: warehouseStock, treasury: { money: treasury } },
+    appliedOperations: [],
+    stocks: { smithy: { ...smithyStock }, merchant: { ...merchantStock }, warehouse: { ...warehouseStock },
+      treasury: { money: treasury } },
   };
   world.settlement = settlement;
   for (const [id, name] of Object.entries(places)) {
@@ -104,6 +103,7 @@ export function createSettlement(options: ScenarioBuildOptions, world: WorldStat
     settlement.households[id] = { home, adults, children: [child] };
     settlement.stocks[id] = { food: stock.int(minFood, maxFood), ...householdStock };
   }
+  validateStocks(settlement.stocks);
   resident("smith", "Кузнец", "smithy", ["smith"], ["craft"]);
   resident("merchant", "Торговец", "market", ["merchant"], ["trade"]);
   resident("healer", "Лекарь", "infirmary", ["healer"], ["medicine"]);
