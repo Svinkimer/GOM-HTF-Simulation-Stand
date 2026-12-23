@@ -275,6 +275,7 @@ abstract class BasePlugin implements AiPlugin {
 
   protected waitPlan(agentId: AgentId, context: PlanningContext, world: WorldState,
                      blocked?: { task: SimTask; reason: string }): AiPlan {
+    if (world.rules === "settlement") return this.createPlan(agentId, blocked?.task, [], context);
     const action = makeAction({
       pluginId: this.id,
       agentId,

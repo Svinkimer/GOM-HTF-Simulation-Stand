@@ -1,14 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
 import { runSimulation } from "../simulation.js";
 import { generateQuest } from "./generator.js";
-import type { ActionResult, SimulationOptions, SimulationRunHooks, SupplyShift, WorldState } from "../types.js";
+import type { ActionResult, InitialConditions, SimulationOptions, SimulationRunHooks, WorldState } from "../types.js";
 import type { Situation } from "./situations.js";
 
 export interface RequestSnapshot {
   situation: Situation;
   world: WorldState;
   actionResults: ActionResult[];
-  schedule: SupplyShift[];
+  schedule: InitialConditions["schedule"];
 }
 
 type EpisodeOptions = Omit<SimulationOptions, "playerDecision">;

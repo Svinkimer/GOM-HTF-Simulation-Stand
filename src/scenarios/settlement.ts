@@ -1,0 +1,137 @@
+import { makeEvent } from "../events.js";
+import { Rng } from "../random.js";
+import type { ScenarioBuildOptions, ScenarioBuildResult } from "../scenario.js";
+import type { AgentId, LocationId, SkillTag, WorldState } from "../types.js";
+
+type Resource = "grain" | "food" | "wood" | "iron" | "tools" | "weapons" | "medicine" | "money";
+type Stock = Partial<Record<Resource, number>>;
+
+export interface SettlementConfig {
+  marketInterval: number;
+  householdFood: [number, number];
+  householdStock: Stock;
+  smithyStock: Stock;
+  merchantStock: Stock;
+  warehouseStock: Stock;
+  treasury: number;
+}
+
+export interface SettlementState {
+  households: Record<string, { home: LocationId; adults: AgentId[]; children: AgentId[] }>;
+  stocks: Record<string, Stock>;
+}
+
+export interface SettlementEvent {
+  tick: number;
+  type: "market_day";
+  locationId: LocationId;
+}
+
+const defaults: SettlementConfig = {
+  marketInterval: 6, householdFood: [1, 3], householdStock: { grain: 2, tools: 1, money: 4 },
+  smithyStock: { iron: 1, wood: 2 }, merchantStock: { food: 3, grain: 2, money: 8 },
+  warehouseStock: { weapons: 1, medicine: 2, wood: 3 }, treasury: 10,
+};
+
+const places = {
+  home1: "Первый дом", home2: "Второй дом", field: "Поле", forest: "Лес", mine: "Рудник",
+  smithy: "Кузница", market: "Рынок", warehouse: "Склад", infirmary: "Лазарет",
+  townHall: "Ратуша", barracks: "Казарма", outpost: "Застава",
+};
+type Place = keyof typeof places;
+const roads: [Place, Place][] = [
+  ["home1", "field"], ["home2", "field"], ["home1", "market"], ["home2", "infirmary"],
+  ["field", "forest"], ["forest", "mine"], ["mine", "smithy"], ["smithy", "market"],
+  ["smithy", "warehouse"], ["market", "warehouse"], ["market", "townHall"], ["market", "infirmary"],
+  ["townHall", "barracks"], ["warehouse", "barracks"], ["barracks", "outpost"],
+];
+
+export function createSettlement(options: ScenarioBuildOptions, world: WorldState,
+                                 connectRelations: (world: WorldState, rng: Rng) => void): ScenarioBuildResult {
+  const { seed, iterations } = options;
+  const settings = structuredClone({ ...defaults, ...options.settlement });
+  const { marketInterval, householdFood, householdStock, smithyStock, merchantStock, warehouseStock, treasury } = settings;
+  const [minFood, maxFood] = householdFood;
+  const quantities = [minFood, maxFood, treasury, ...[householdStock, smithyStock, merchantStock, warehouseStock]
+    .flatMap((stock) => Object.values(stock))];
+  if (!Number.isSafeInteger(marketInterval) || marketInterval < 1 || minFood > maxFood ||
+      quantities.some((n) => !Number.isSafeInteger(n) || n < 0)) throw new Error("Invalid settlement configuration");
+
+  world.rules = "settlement";
+  const settlement: SettlementState = {
+    households: {},
+    stocks: { smithy: smithyStock, merchant: merchantStock, warehouse: warehouseStock, treasury: { money: treasury } },
+  };
+  world.settlement = settlement;
+  for (const [id, name] of Object.entries(places)) {
+    world.locations[id] = { id, kind: "location", name, tags: [id], pluginData: {}, neighbors: [], access: [],
+      agents: [], items: [], tasks: [], facts: [], resources: {} };
+  }
+  for (const [a, b] of roads) {
+    world.locations[a]!.neighbors.push({ to: b, cost: 1 });
+    world.locations[b]!.neighbors.push({ to: a, cost: 1 });
+  }
+  for (const [id, name] of Object.entries({ town: "Городское управление", watch: "Городская стража" })) {
+    world.organizations[id] = { id, name, kind: "organization", tags: [], pluginData: {},
+      memberIds: [], resources: {}, policies: [] };
+  }
+
+  const population = new Rng(seed + ":population");
+  function resident(id: AgentId, name: string, locationId: Place, roles: string[], skills: SkillTag[] = [],
+                    organizationId?: string) {
+    world.agents[id] = {
+      id, name, kind: "agent", tags: ["npc"], pluginData: {}, locationId, skills, traits: [],
+      stats: { stamina: population.int(4, 9), social: population.int(3, 9),
+        cunning: population.int(3, 9), discipline: population.int(3, 9) },
+      needs: { food: population.int(20, 65), wealth: 30, safety: 30, social: 30, duty: 30 },
+      roles: roles.map((role, i) => ({ id: role, name: role, priority: 8 - i })),
+      organizationMemberships: organizationId ? [{ organizationId, role: roles[0]!, rank: 1, loyalty: 8 }] : [],
+      inventory: [], activeTasks: [], relations: {}, beliefs: { knownFacts: ["world:initialized"], lastObservedTick: 0 },
+    };
+    world.locations[locationId]!.agents.push(id);
+    if (organizationId) world.organizations[organizationId]!.memberIds.push(id);
+  }
+
+  const stock = new Rng(seed + ":stock");
+  for (const [number, home] of [[1, "home1"], [2, "home2"]] as const) {
+    const id = "family-" + number;
+    const adults = [id + "-adult-1", id + "-adult-2"];
+    const child = id + "-child";
+    for (const [i, adult] of adults.entries()) {
+      resident(adult, `Крестьянин ${number}.${i + 1}`, home, ["farmer", "parent"]);
+    }
+    resident(child, `Ребёнок ${number}`, home, ["child"]);
+    settlement.households[id] = { home, adults, children: [child] };
+    settlement.stocks[id] = { food: stock.int(minFood, maxFood), ...householdStock };
+  }
+  resident("smith", "Кузнец", "smithy", ["smith"], ["craft"]);
+  resident("merchant", "Торговец", "market", ["merchant"], ["trade"]);
+  resident("healer", "Лекарь", "infirmary", ["healer"], ["medicine"]);
+  resident("guard", "Стражник", "outpost", ["guard"], ["combat"], "watch");
+  resident("soldier", "Воин", "barracks", ["soldier"], ["combat"], "watch");
+  resident("collector", "Сборщик налогов", "townHall", ["tax_collector"], [], "town");
+  resident("ruler", "Правитель", "townHall", ["ruler"], ["leadership"], "town");
+  resident("woodcutter", "Лесоруб", "forest", ["woodcutter"]);
+  resident("miner", "Рудокоп", "mine", ["miner"]);
+  resident("storekeeper", "Кладовщик", "warehouse", ["storekeeper"], [], "town");
+  connectRelations(world, new Rng(seed + ":relations"));
+
+  const turnOrder = new Rng(seed + ":turns").shuffle(Object.keys(world.agents));
+  const calendar = new Rng(seed + ":calendar");
+  const schedule: SettlementEvent[] = [];
+  for (let tick = calendar.int(0, marketInterval - 1); tick < iterations; tick += marketInterval) {
+    schedule.push({ tick, type: "market_day", locationId: "market" });
+  }
+  const byTick = new Map(schedule.map((event) => [event.tick, event]));
+  return {
+    config: { id: "settlement", seed, iterations, settlement: settings, agentCount: turnOrder.length,
+      locationCount: Object.keys(places).length, domainTaskTypes: [], noveltyDenominator: 10 },
+    world,
+    initialConditions: structuredClone({ world, turnOrder, schedule }),
+    onTick(state) {
+      const event = byTick.get(state.tick);
+      return event ? [makeEvent(state, event.type, "Торговый день", undefined, undefined, undefined,
+        { locationId: event.locationId })] : [];
+    },
+  };
+}

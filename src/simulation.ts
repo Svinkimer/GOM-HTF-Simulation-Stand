@@ -13,6 +13,7 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
     agentCount: Math.max(1, options.agents),
     locationCount: Math.max(3, options.locations),
     seed: options.seed,
+    settlement: options.settlement,
   }, options.scenario);
   const plugin = createAiPlugin(pluginId);
   plugin.initialize(world, config);
@@ -22,7 +23,7 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
   }
 
   const actionResults: ActionResult[] = [];
-  const agentIds = Object.keys(world.agents).sort();
+  const agentIds = initialConditions?.turnOrder ?? Object.keys(world.agents).sort();
   let intervention: Intervention | undefined;
   let awaitingRequest = !!(options.playerDecision || hooks.onRequest);
   let actionsApplied = 0;

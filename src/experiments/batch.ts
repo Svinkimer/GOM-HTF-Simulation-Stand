@@ -10,6 +10,7 @@ import type { AiPluginId, InitialConditions } from "../types.js";
 import { measureSearch, searchOrder, type PlanningRequest } from "./search.js";
 
 export interface BatchConfig {
+  settlement?: Partial<import("../scenarios/settlement.js").SettlementConfig>;
   phase: "pilot" | "main" | "smoke";
   scenarios: string[];
   architectures: AiPluginId[];
@@ -83,7 +84,7 @@ export function runBatch(config: BatchConfig, id: string, root = "runs", series 
     for (const scenario of config.scenarios) for (const seed of seeds) {
       const key = { phase, scenario, seed };
       const options = { scenario, seed, iterations: config.iterations, agents: 4, locations: 6,
-        searchMode: config.gomMode, searchLimits: config.limits };
+        searchMode: config.gomMode, searchLimits: config.limits, settlement: config.settlement };
       let initial: InitialConditions | undefined;
       function checkWorld(actual: InitialConditions | undefined) {
         if (!actual) throw new Error("Scenario does not provide initial conditions");

@@ -64,6 +64,27 @@ test("scenario selection preserves the default sandbox and isolates static runs"
   assert.throws(() => runSimulation(parseArgs([...args, "--scenario=missing"])), /Unknown scenario "missing"/);
 });
 
+test("settlement preserves households, supplies, turn order and calendar across planners", () => {
+  const options = { scenario: "settlement", iterations: 12, agents: 16, locations: 12, seed: "village" };
+  const first = runSimulation({ ...options, ai: "scripted" });
+  const repeat = runSimulation({ ...options, ai: "gom-htf" });
+  const initial = first.initialConditions!;
+  assert.deepEqual(repeat.initialConditions, initial);
+  assert.deepEqual(repeat.world.events, first.world.events);
+  assert.deepEqual(initial.world.events, []);
+  assert.equal(Object.keys(initial.world.agents).length, 16);
+  assert.equal(Object.keys(initial.world.locations).length, 12);
+  assert.deepEqual(Object.values(initial.world.settlement!.households).map((h) => [h.adults.length, h.children.length]),
+    [[2, 1], [2, 1]]);
+  assert.deepEqual(first.diagnostics.selections.filter((s) => s.tick === 0).map((s) => s.agentId), initial.turnOrder);
+  assert.deepEqual(first.world.events.filter((e) => e.type === "market_day").map((e) => e.tick),
+    initial.schedule.map((e) => e.tick));
+  const changed = runSimulation({ ...options, ai: "scripted", settlement: { marketInterval: 3 } }).initialConditions!;
+  assert.deepEqual(changed.world, initial.world);
+  assert.deepEqual(changed.turnOrder, initial.turnOrder);
+  assert.equal(changed.schedule.length, 4);
+});
+
 for (const ai of implementedPlugins) {
   test(`${ai} produces valid metrics and repeats the simulation with a fixed seed`, () => {
     const options = { ai, iterations: 12, agents: 9, locations: 6, seed: "test-seed" };

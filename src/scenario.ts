@@ -1,5 +1,6 @@
 import { Rng } from "./random.js";
 import { medicineScenario } from "./scenarios/medicine.js";
+import { createSettlement, type SettlementConfig } from "./scenarios/settlement.js";
 import { makeEvent, taskIsAvailable } from "./world.js";
 import type {
   Agent,
@@ -21,6 +22,7 @@ import type {
 } from "./types.js";
 
 export interface ScenarioBuildOptions {
+  settlement?: Partial<SettlementConfig>;
   iterations: number;
   agentCount: number;
   locationCount: number;
@@ -46,6 +48,7 @@ const factories = new Map<string, ScenarioFactory>([
     replenishTasks: replenishDynamicTasks,
   })],
   ["static", (options) => createInitialWorld(options, "static")],
+  ["settlement", (options) => createSettlement(options, emptyWorld(), connectRelations)],
   ["medicine-control", medicineScenario("control", createBaseWorld)],
   ["medicine-shortage", medicineScenario("shortage", createBaseWorld)],
   ["medicine-disruption", medicineScenario("disruption", createBaseWorld)],
@@ -141,7 +144,16 @@ function createBaseWorld(options: ScenarioBuildOptions, id: string) {
     noveltyDenominator: 10,
   };
 
-  const world: WorldState = {
+  const world = emptyWorld();
+  createLocations(world, locationCount);
+  createOrganizations(world);
+  createAgents(world, agentCount, locationCount, rng);
+  connectRelations(world, rng);
+  return { config, world, rng };
+}
+
+function emptyWorld(): WorldState {
+  return {
     tick: 0,
     agents: {},
     locations: {},
@@ -156,12 +168,6 @@ function createBaseWorld(options: ScenarioBuildOptions, id: string) {
     counters: { eventsCreated: 0, conflictsDetected: 0, conflictsResolved: 0 },
     pluginData: {},
   };
-
-  createLocations(world, locationCount);
-  createOrganizations(world);
-  createAgents(world, agentCount, locationCount, rng);
-  connectRelations(world, rng);
-  return { config, world, rng };
 }
 
 function advanceSandbox(world: WorldState): WorldEvent[] {

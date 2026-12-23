@@ -289,6 +289,7 @@ export interface AiPluginModule {
 }
 
 export interface ScenarioConfig {
+  settlement?: import("./scenarios/settlement.js").SettlementConfig;
   id: string;
   seed: string;
   iterations: number;
@@ -306,7 +307,8 @@ export interface ActiveConflict {
 
 export interface WorldState {
   playerRequest?: { playerId: AgentId; taskId: TaskId; reserveId: ItemId };
-  rules?: "medicine";
+  rules?: "medicine" | "settlement";
+  settlement?: import("./scenarios/settlement.js").SettlementState;
   guildOrders: Record<TaskId, import("./social.js").GuildOrder>;
   activeConflicts: Record<ItemId, ActiveConflict>;
   branchId: string;
@@ -352,6 +354,7 @@ export interface ActionResult extends PlanStepRef {
 }
 
 export interface SimulationOptions {
+  settlement?: Partial<import("./scenarios/settlement.js").SettlementConfig>;
   searchMode?: import("./search/bfs.js").SearchMode;
   searchLimits?: import("./search/bfs.js").SearchLimits;
   playerDecision?: "help" | "refuse";
@@ -393,7 +396,8 @@ export interface SupplyShift {
 
 export interface InitialConditions {
   world: WorldState;
-  schedule: SupplyShift[];
+  turnOrder?: AgentId[];
+  schedule: SupplyShift[] | import("./scenarios/settlement.js").SettlementEvent[];
 }
 
 export interface SimulationResult {
