@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { makeEvent } from "./events.js";
 import { applyStock, prepareStock } from "./settlement/stock.js";
 import { confirmGuildDelivery, expireGuildOrders } from "./social.js";
@@ -105,6 +106,7 @@ function deliveryFor(world: WorldState, task: SimTask, actor: AgentId): SimTask 
 }
 
 function completionError(world: WorldState, task: SimTask, actor: AgentId, completedBy = actor): string | undefined {
+  if (isMeal(task) && !isPredicateSatisfied(task.goal, world)) return "Meal goal not satisfied";
   task = deliveryFor(world, task, actor);
   if (world.rules === "medicine") {
     if (actor !== completedBy || !taskIsAvailable(task, world, actor)) return "Task unavailable to this agent";
@@ -212,8 +214,21 @@ function allowedMedicineAction(action: SimAction, world: WorldState): boolean {
   }
 }
 
+export function isMeal(task: SimTask): boolean {
+  return task.taskType === "eat" || task.taskType === "feed_dependent";
+}
+
 export function canApplyAction(action: SimAction, world: WorldState): { ok: true } | { ok: false; reason: string } {
   const operations = action.effects.filter((effect) => effect.kind === "stockOperation");
+  if (world.rules === "settlement") {
+    const task = action.taskId && world.tasks[action.taskId];
+    const feeds = action.effects.some((e) => e.kind === "changeNeed" && e.need === "food" && e.delta < 0);
+    if (feeds || (task && isMeal(task) && (operations.length || action.actionType === "complete"))) {
+      if (action.actionType !== "complete" || !task || !isMeal(task) || !taskIsAvailable(task, world, action.agentId)
+          || world.agents[action.agentId]?.locationId !== task.targetLocationId
+          || !isDeepStrictEqual(action.effects, task.effects)) return { ok: false, reason: "invalid_meal" };
+    }
+  }
   if (operations.length > 1) return { ok: false, reason: "multiple_stock_operations" };
   if (operations[0]) {
     const changes = prepareStock(world, action.agentId, operations[0]);
@@ -267,6 +282,11 @@ export function applyAction(action: SimAction, world: WorldState): ActionResult 
     const event = applyEffect(effect, world, action.agentId, action.id, action.taskId);
     if (event) events.push({ ...event, ...trace, effectIndex });
   }
+  const task = action.taskId && world.tasks[action.taskId];
+  if (task && isMeal(task) && task.status === "open" && isPredicateSatisfied(task.goal, world)) {
+    const event = applyEffect({ kind: "completeTask", taskId: task.id }, world, action.agentId, action.id);
+    if (event) events.push({ ...event, ...trace });
+  }
   world.events.push(...events);
   return { ...step, tick: world.tick, action, success: true, events };
 }
@@ -301,6 +321,15 @@ export function applyEffect(
       const task = world.tasks[effect.taskId];
       if (!task || (!agentId && world.rules === "medicine")) return null;
       if (agentId && completionError(world, task, agentId, effect.completedBy)) return null;
+      if (isMeal(task)) {
+        if (task.status !== "open" || !isPredicateSatisfied(task.goal, world)) return null;
+        for (const id of task.assignedAgentIds) {
+          const agent = world.agents[id]!;
+          agent.activeTasks = agent.activeTasks.filter((id) => id !== task.id);
+        }
+        const home = world.locations[task.targetLocationId!]!;
+        home.tasks = home.tasks.filter((id) => id !== task.id);
+      }
       const doseId = agentId ? deliveryFor(world, task, agentId).requiredDoseId : task.requiredDoseId;
       if (doseId) {
         if (!agentId) return null;
@@ -498,9 +527,21 @@ function updateTaskObstacles(world: WorldState): WorldEvent[] {
   return events;
 }
 
+export function addTask(world: WorldState, task: SimTask): void {
+  world.tasks[task.id] = task;
+  if (task.targetLocationId) {
+    world.locations[task.targetLocationId]?.tasks.push(task.id);
+  }
+  for (const agentId of task.assignedAgentIds) {
+    world.agents[agentId]?.activeTasks.push(task.id);
+  }
+}
+
 export function taskIsAvailable(task: SimTask, world: WorldState, agentId = task.assignedAgentIds[0]): boolean {
   if (world.rules === "medicine") return task.status === "open" && !medicineObstacle(task, world, agentId);
   if (task.status !== "open" || overdue(task, world.tick)) return false;
+  if (isMeal(task) && (!agentId || !task.assignedAgentIds.includes(agentId)
+      || (world.settlement?.stocks[task.ownerId!]?.food ?? 0) < 1 || isPredicateSatisfied(task.goal, world))) return false;
   if (task.dependencies.some((dependencyId) => world.tasks[dependencyId]?.status !== "completed")) return false;
   if (taskRequiresItem(task)) {
     const item = findItemForTask(task, world);

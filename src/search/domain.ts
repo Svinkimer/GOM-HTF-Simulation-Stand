@@ -122,6 +122,7 @@ export function actionOptions(state: SearchState): SimAction[] {
     if (itemId) preconditions.push({ kind: "hasItem", itemId });
     actions.push({
       ...base, id: `${prefix}-complete`, name: `Complete ${task.name}`, actionType: "complete", taskType: task.taskType,
+      targetAgentIds: task.taskType === "feed_dependent" ? task.targetEntityIds : [],
       preconditions,
       effects: structuredClone(task.effects),
     });

@@ -1,7 +1,7 @@
 import { Rng } from "./random.js";
 import { medicineScenario } from "./scenarios/medicine.js";
 import { createSettlement, type SettlementConfig } from "./scenarios/settlement.js";
-import { makeEvent, taskIsAvailable } from "./world.js";
+import { addTask, makeEvent, taskIsAvailable } from "./world.js";
 import type {
   Agent,
   AgentId,
@@ -438,16 +438,6 @@ function makeTask(args: {
     status: "open",
     semanticTags: semanticTagsForTask(args.type),
   };
-}
-
-function addTask(world: WorldState, task: SimTask): void {
-  world.tasks[task.id] = task;
-  if (task.targetLocationId) {
-    world.locations[task.targetLocationId]?.tasks.push(task.id);
-  }
-  for (const agentId of task.assignedAgentIds) {
-    world.agents[agentId]?.activeTasks.push(task.id);
-  }
 }
 
 function makeDynamicAgentTask(world: WorldState, agent: Agent, spawnOffset: number, avoidItemTask: boolean): SimTask {

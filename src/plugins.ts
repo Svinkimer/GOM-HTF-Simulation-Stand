@@ -29,6 +29,7 @@ import {
   candidateTasksForAgent,
   findItemForTask,
   getAgent,
+  isMeal,
   literalForAction,
   medicineObstacle,
   shortestPath,
@@ -694,12 +695,12 @@ function buildTaskPlan(
     actionType: "complete",
     taskId: task.id,
     taskType: task.taskType,
-    targetAgentIds: involvedIds.filter((id) => id !== agent.id),
+    targetAgentIds: (isMeal(task) ? task.targetEntityIds : involvedIds).filter((id) => id !== agent.id),
     semanticTags: task.semanticTags,
     cost: medicine ? 1 : completionCost(options.style, task),
     narrativeRisk: baseRisk,
     preconditions: completionPreconditions,
-    effects: task.effects,
+    effects: structuredClone(task.effects),
   }));
 
   if (!medicine && options.includeReportStep) {

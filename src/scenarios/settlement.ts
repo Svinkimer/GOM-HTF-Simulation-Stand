@@ -2,9 +2,13 @@ import { makeEvent } from "../events.js";
 import { Rng } from "../random.js";
 import type { ScenarioBuildOptions, ScenarioBuildResult } from "../scenario.js";
 import { validateStocks } from "../settlement/stock.js";
+import { addTask } from "../world.js";
 import type { AgentId, LocationId, SkillTag, Stock, WorldState } from "../types.js";
 
 export interface SettlementConfig {
+  hungerPerTick: number;
+  hungerThreshold: number;
+  mealRelief: number;
   marketInterval: number;
   householdFood: [number, number];
   householdStock: Stock;
@@ -15,6 +19,7 @@ export interface SettlementConfig {
 }
 
 export interface SettlementState {
+  lastHungerTick?: number;
   households: Record<string, { home: LocationId; adults: AgentId[]; children: AgentId[] }>;
   stocks: Record<string, Stock>;
   appliedOperations: string[];
@@ -27,6 +32,7 @@ export interface SettlementEvent {
 }
 
 const defaults: SettlementConfig = {
+  hungerPerTick: 5, hungerThreshold: 70, mealRelief: 45,
   marketInterval: 6, householdFood: [1, 3], householdStock: { grain: 2, tools: 1, money: 4 },
   smithyStock: { iron: 1, wood: 2 }, merchantStock: { food: 3, grain: 2, money: 8 },
   warehouseStock: { weapons: 1, medicine: 2, wood: 3 }, treasury: 10,
@@ -45,12 +51,49 @@ const roads: [Place, Place][] = [
   ["townHall", "barracks"], ["warehouse", "barracks"], ["barracks", "outpost"],
 ];
 
+function advanceHunger(world: WorldState, settings: SettlementConfig): void {
+  const state = world.settlement!;
+  if (state.lastHungerTick === world.tick) return;
+  const initial = state.lastHungerTick === undefined;
+  state.lastHungerTick = world.tick;
+  const { hungerPerTick, hungerThreshold, mealRelief } = settings;
+  for (const [family, { home, adults, children }] of Object.entries(state.households)) {
+    for (const person of [...children, ...adults]) {
+      const { needs, name } = world.agents[person]!;
+      const hungry = needs.food >= hungerThreshold;
+      needs.food = Math.min(100, needs.food + hungerPerTick);
+      if (needs.food < hungerThreshold || (hungry && !initial)) continue;
+
+      const child = children.includes(person);
+      const id = `meal-${person}-${world.tick}`;
+      addTask(world, {
+        id, kind: "task", tags: [], pluginData: {}, name: child ? `Накормить: ${name}` : "Поесть",
+        taskKind: "goal", taskType: child ? "feed_dependent" : "eat", ownerId: family, roleId: "parent",
+        assignedAgentIds: child ? [...adults] : [person], targetLocationId: home, targetEntityIds: [person],
+        goal: { kind: "needAtMost", agentId: person, need: "food", value: hungerThreshold - 1 },
+        preconditions: child ? [{ kind: "agentAt", agentId: person, locationId: home }] : [],
+        effects: [
+          { kind: "stockOperation", operationId: id, movements: [
+            { kind: "consume", from: family, resource: "food", quantity: 1 },
+          ] },
+          { kind: "changeNeed", agentId: person, need: "food", delta: -mealRelief },
+        ],
+        priority: child ? 10 : 8, dependencies: [], status: "open", semanticTags: ["family", "food"],
+      });
+    }
+  }
+}
+
 export function createSettlement(options: ScenarioBuildOptions, world: WorldState,
                                  connectRelations: (world: WorldState, rng: Rng) => void): ScenarioBuildResult {
   const { seed, iterations } = options;
   const settings = structuredClone({ ...defaults, ...options.settlement });
   const { marketInterval, householdFood, householdStock, smithyStock, merchantStock, warehouseStock, treasury } = settings;
   const [minFood, maxFood] = householdFood;
+  const { hungerPerTick, hungerThreshold, mealRelief } = settings;
+  // A single serving must satisfy even a resident who waited at maximum hunger.
+  if ([hungerPerTick, hungerThreshold, mealRelief].some((n) => !Number.isInteger(n) || n < 1 || n > 100)
+      || 100 - mealRelief >= hungerThreshold) throw new Error("Invalid hunger configuration");
   if (!Number.isSafeInteger(marketInterval) || marketInterval < 1 || minFood > maxFood ||
       [minFood, maxFood].some((n) => !Number.isSafeInteger(n) || n < 0)) throw new Error("Invalid settlement configuration");
 
@@ -125,10 +168,11 @@ export function createSettlement(options: ScenarioBuildOptions, world: WorldStat
   const byTick = new Map(schedule.map((event) => [event.tick, event]));
   return {
     config: { id: "settlement", seed, iterations, settlement: settings, agentCount: turnOrder.length,
-      locationCount: Object.keys(places).length, domainTaskTypes: [], noveltyDenominator: 10 },
+      locationCount: Object.keys(places).length, domainTaskTypes: ["eat", "feed_dependent"], noveltyDenominator: 10 },
     world,
     initialConditions: structuredClone({ world, turnOrder, schedule }),
     onTick(state) {
+      advanceHunger(state, settings);
       const event = byTick.get(state.tick);
       return event ? [makeEvent(state, event.type, "Торговый день", undefined, undefined, undefined,
         { locationId: event.locationId })] : [];

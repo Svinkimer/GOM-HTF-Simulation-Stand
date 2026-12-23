@@ -70,7 +70,8 @@ test("settlement preserves households, supplies, turn order and calendar across 
   const repeat = runSimulation({ ...options, ai: "gom-htf" });
   const initial = first.initialConditions!;
   assert.deepEqual(repeat.initialConditions, initial);
-  assert.deepEqual(repeat.world.events, first.world.events);
+  assert.deepEqual(repeat.world.events.filter((e) => e.type === "market_day").map((e) => e.tick),
+    initial.schedule.map((e) => e.tick));
   assert.deepEqual(initial.world.events, []);
   assert.equal(Object.keys(initial.world.agents).length, 16);
   assert.equal(Object.keys(initial.world.locations).length, 12);
@@ -83,6 +84,38 @@ test("settlement preserves households, supplies, turn order and calendar across 
   assert.deepEqual(changed.world, initial.world);
   assert.deepEqual(changed.turnOrder, initial.turnOrder);
   assert.equal(changed.schedule.length, 4);
+});
+
+test("parents share one recurring meal task and spend one serving per child feeding", () => {
+  const { world, config, onTick } = createScenario({ seed: "meals", iterations: 12, agentCount: 16,
+    locationCount: 12, settlement: { householdFood: [2, 2] } }, "settlement");
+  const child = world.agents["family-1-child"]!;
+  const parents = world.settlement!.households["family-1"]!.adults;
+  const stock = world.settlement!.stocks["family-1"]!;
+  for (const id of parents) world.agents[id]!.needs.food = 20;
+  child.needs.food = 65;
+  onTick!(world);
+  onTick!(world);
+  assert.equal(child.needs.food, 70);
+  const plugin = createAiPlugin("scripted");
+  plugin.initialize(world, config);
+  const plans = parents.map((id) => plugin.buildPlan(id, world, { tick: world.tick, scenario: config }).actions[0]!);
+  assert.equal(plans[0]!.taskId, plans[1]!.taskId);
+  assert.ok(!applyAction({ ...plans[0]!, agentId: "family-2-adult-1" }, world).success);
+  assert.ok(!applyAction({ ...plans[0]!, effects: plans[0]!.effects.slice(1) }, world).success);
+  assert.ok(applyAction(plans[1]!, world).success);
+  assert.ok(!applyAction(plans[0]!, world).success);
+  assert.equal(stock.food, 1);
+  assert.equal(child.needs.food, 25);
+  assert.equal(world.tasks[plans[0]!.taskId!]!.status, "completed");
+  for (const id of parents) assert.deepEqual(world.agents[id]!.activeTasks, []);
+  for (world.tick = 1; world.tick <= 10; world.tick++) onTick!(world);
+  const meals = Object.values(world.tasks).filter((t) => t.targetEntityIds.includes(child.id));
+  assert.deepEqual(meals.map((t) => t.status), ["completed", "open"]);
+  const next = plugin.buildPlan(parents[0]!, world, { tick: world.tick, scenario: config }).actions[0]!;
+  assert.ok(applyAction(next, world).success);
+  assert.equal(child.needs.food, 30);
+  assert.equal(stock.food, 0);
 });
 
 test("settlement exchanges commit all balances once or leave every effect unapplied", () => {
