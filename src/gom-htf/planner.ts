@@ -1,7 +1,7 @@
 import { bfs, type SearchMode, type SearchResult } from "../search/bfs.js";
 import { createSearchState, goalReached, searchTaskForStep, transition } from "../search/domain.js";
 import type { AgentId, AiPlan, ItemId, SimAction, TaskId, WorldSnapshot } from "../types.js";
-import { canApplyAction, medicineObstacle } from "../world.js";
+import { canApplyAction, hardDeadline, medicineObstacle } from "../world.js";
 import { rankGoals, type RankedGoal } from "./goals.js";
 import { decomposeGoal, type MethodNode, type MethodTrace } from "./methods.js";
 
@@ -24,7 +24,7 @@ export function continuationError(plan: AiPlan, world: WorldSnapshot, nextTick: 
     return medicineObstacle(task, world, plan.agentId) ?? "task_blocked";
   }
   if (!task || task.status !== "open") return "inactive_task";
-  if (task.deadlineTick !== undefined && nextTick + plan.actions.length - 1 > task.deadlineTick) return "deadline";
+  if (nextTick + plan.actions.length - 1 > (hardDeadline(task) ?? Infinity)) return "deadline";
 
   // A move may still be legal even though the pickup at the end of the route is obsolete.
   const pickup = plan.actions.find((action) => action.actionType === "collect");

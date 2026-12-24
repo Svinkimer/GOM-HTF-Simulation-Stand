@@ -1,5 +1,5 @@
 import { applyStock, prepareStock } from "./stock.js";
-import type { AgentId, SimAction, StockMovement, StockOperation, WorldSnapshot, WorldState } from "../types.js";
+import type { AgentId, SimAction, StockMovement, StockOperation, TaskId, WorldSnapshot, WorldState } from "../types.js";
 
 const recipes = {
   chop_wood: { name: "Нарубить древесину", role: "woodcutter", place: "forest", output: "wood", quantity: 1 },
@@ -12,10 +12,10 @@ const recipes = {
 
 export type Recipe = keyof typeof recipes;
 
-export function productionAction(world: WorldSnapshot, agentId: AgentId, recipe: Recipe): SimAction {
+export function productionAction(world: WorldSnapshot, agentId: AgentId, recipe: Recipe, taskId?: TaskId): SimAction {
   return {
     id: `${recipe}-${agentId}-${world.tick}`, agentId, name: recipes[recipe].name,
-    actionType: "work", taskType: recipe, targetAgentIds: [], semanticTags: ["production"],
+    actionType: "work", taskType: recipe, taskId, targetAgentIds: [], semanticTags: ["production"],
     cost: 1, narrativeRisk: 0, expectedLiterals: [], preconditions: [], effects: [{ kind: "production", recipe }],
   };
 }

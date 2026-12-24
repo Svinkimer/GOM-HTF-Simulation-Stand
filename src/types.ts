@@ -135,8 +135,11 @@ export interface SimTask extends WorldEntity {
   preconditions: WorldPredicate[];
   effects: WorldEffect[];
   priority: number;
+  /** Inclusive: all agents get their turn before the deadline is evaluated. */
   deadlineTick?: number;
-  /** Delivery consumes this dose. Its deadline includes the last NPC turn. */
+  /** A missed meal remains open. Record the miss separately from eventual completion. */
+  deadlineMissedAtTick?: number;
+  /** Delivery consumes this dose. */
   requiredDoseId?: ItemId;
   dependencies: TaskId[];
   status: TaskStatus;

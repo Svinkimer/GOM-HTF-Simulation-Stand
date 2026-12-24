@@ -13,6 +13,7 @@ export interface SettlementConfig {
   hungerPerTick: number;
   hungerThreshold: number;
   mealRelief: number;
+  mealDeadlineTicks: number;
   marketInterval: number;
   householdFood: [number, number];
   householdStock: Stock;
@@ -42,7 +43,7 @@ export interface SettlementEvent {
 
 const defaults: SettlementConfig = {
   toolDurability: 3, harvestInterval: 8, harvestYield: 3, manualYield: 1,
-  hungerPerTick: 5, hungerThreshold: 70, mealRelief: 45,
+  hungerPerTick: 5, hungerThreshold: 70, mealRelief: 45, mealDeadlineTicks: 4,
   marketInterval: 6, householdFood: [1, 3], householdStock: { grain: 2, tools: 1, money: 4 },
   householdTools: {},
   smithyStock: { iron: 1, wood: 2 }, merchantStock: { food: 3, grain: 2, money: 8 },
@@ -81,6 +82,7 @@ function advanceHunger(world: WorldState, settings: SettlementConfig): void {
         id, kind: "task", tags: [], pluginData: {}, name: child ? `Накормить: ${name}` : "Поесть",
         taskKind: "goal", taskType: child ? "feed_dependent" : "eat", ownerId: family, roleId: "parent",
         assignedAgentIds: child ? [...adults] : [person], targetLocationId: home, targetEntityIds: [person],
+        deadlineTick: world.tick + settings.mealDeadlineTicks,
         goal: { kind: "needAtMost", agentId: person, need: "food", value: hungerThreshold - 1 },
         preconditions: child ? [{ kind: "agentAt", agentId: person, locationId: home }] : [],
         effects: [
@@ -107,7 +109,8 @@ export function createSettlement(options: ScenarioBuildOptions, world: WorldStat
   const { hungerPerTick, hungerThreshold, mealRelief } = settings;
   // A single serving must satisfy even a resident who waited at maximum hunger.
   if ([hungerPerTick, hungerThreshold, mealRelief].some((n) => !Number.isInteger(n) || n < 1 || n > 100)
-      || 100 - mealRelief >= hungerThreshold) throw new Error("Invalid hunger configuration");
+      || 100 - mealRelief >= hungerThreshold || !Number.isSafeInteger(settings.mealDeadlineTicks)
+      || settings.mealDeadlineTicks < 0) throw new Error("Invalid hunger configuration");
   if (!Number.isSafeInteger(marketInterval) || marketInterval < 1 || minFood > maxFood ||
       [minFood, maxFood].some((n) => !Number.isSafeInteger(n) || n < 0)) throw new Error("Invalid settlement configuration");
 

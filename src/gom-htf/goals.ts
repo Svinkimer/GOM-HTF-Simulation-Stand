@@ -1,5 +1,5 @@
 import type { Agent, AgentId, NeedKey, RoleId, SimTask, TaskId, WorldSnapshot } from "../types.js";
-import { getAgent, isMeal, taskIsAvailable } from "../world.js";
+import { getAgent, hardDeadline, isMeal, taskIsAvailable } from "../world.js";
 
 interface Motive {
   source: "guild" | "family" | "personal";
@@ -58,7 +58,7 @@ export function rankGoals(world: WorldSnapshot, agentId: AgentId) {
     const task = world.tasks[taskId];
     if (!task || !task.assignedAgentIds.includes(agentId)) continue;
     if (task.status !== "open" && task.status !== "blocked") continue;
-    if (task.deadlineTick !== undefined && task.deadlineTick < world.tick) continue;
+    if ((hardDeadline(task) ?? Infinity) < world.tick) continue;
 
     const motive = motiveFor(world, agent, task);
     if (!motive) continue;

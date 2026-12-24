@@ -2,7 +2,32 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createScenario } from "../src/scenario.js";
 import { runSimulation } from "../src/simulation.js";
-import { applyAction, makeEvent } from "../src/world.js";
+import { applyAction, finishWorldTick, makeEvent, taskIsAvailable } from "../src/world.js";
+import type { SimAction } from "../src/types.js";
+
+test("a task without a dose expires after its last turn and rejects late effects even on replay", () => {
+  const { world } = createScenario({ iterations: 3, agentCount: 3, locationCount: 4, seed: "deadline" }, "static");
+  const task = world.tasks["task-0"]!;
+  task.taskType = "help_ally";
+  task.deadlineTick = 0;
+  const action: SimAction = {
+    id: "help", agentId: task.assignedAgentIds[0]!, taskId: task.id, taskType: task.taskType,
+    actionType: "complete", name: task.name, targetAgentIds: [], semanticTags: [], preconditions: [],
+    expectedLiterals: [], cost: 1, narrativeRisk: 0,
+    effects: [{ kind: "addFact", fact: { key: "reward", weight: 1 } }, { kind: "completeTask", taskId: task.id }],
+  };
+  assert.ok(taskIsAvailable(task, world));
+  const onTime = structuredClone(world);
+  assert.ok(applyAction(action, onTime).success);
+  assert.equal(finishWorldTick(onTime).some((e) => e.taskId === task.id), false);
+  const replay = structuredClone(world);
+  assert.deepEqual(finishWorldTick(world).filter((e) => e.type === "task_expired").map((e) => e.taskId), [task.id]);
+  assert.equal(task.status, "failed");
+  replay.tick++;
+  assert.equal(taskIsAvailable(replay.tasks[task.id]!, replay), false);
+  assert.equal(applyAction(action, replay).success, false);
+  assert.ok(!replay.facts.some((f) => f.key === "reward"));
+});
 
 test("actions and their effects receive distinct, reproducible event IDs", () => {
   const options = { ai: "goap", iterations: 8, agents: 6, locations: 4, seed: "baseline" } as const;

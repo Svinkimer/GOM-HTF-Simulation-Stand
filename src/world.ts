@@ -94,8 +94,14 @@ export function isPredicateSatisfied(predicate: WorldPredicate, world: WorldStat
   }
 }
 
+// A meal has a target time, not a cut-off for further attempts.
+export function hardDeadline(task: SimTask): number | undefined {
+  return isMeal(task) ? undefined : task.deadlineTick;
+}
+
 function overdue(task: SimTask, tick: number): boolean {
-  return !!task.requiredDoseId && task.deadlineTick !== undefined && tick > task.deadlineTick;
+  const deadline = hardDeadline(task);
+  return deadline !== undefined && tick > deadline;
 }
 
 // A substitute dose is valid only for the player helping with this particular request.
@@ -107,6 +113,7 @@ function deliveryFor(world: WorldState, task: SimTask, actor: AgentId): SimTask 
 }
 
 function completionError(world: WorldState, task: SimTask, actor: AgentId, completedBy = actor): string | undefined {
+  if (overdue(task, world.tick)) return "Task deadline passed";
   if (isMeal(task) && !isPredicateSatisfied(task.goal, world)) return "Meal goal not satisfied";
   task = deliveryFor(world, task, actor);
   if (world.rules === "medicine") {
@@ -114,7 +121,6 @@ function completionError(world: WorldState, task: SimTask, actor: AgentId, compl
     if (world.agents[actor]?.locationId !== task.targetLocationId) return "Wrong task location";
   }
   if (!task.requiredDoseId) return;
-  if (overdue(task, world.tick)) return "Delivery deadline passed";
   if (task.status !== "open") return "Delivery is not open";
   const agent = world.agents[actor];
   if (!agent || actor !== completedBy || (task.assignedAgentIds.length && !task.assignedAgentIds.includes(agent.id))) {
@@ -145,8 +151,6 @@ function canTransferDose(world: WorldState, item: Item, from: AgentId, to: Agent
 }
 
 function doseActionError(action: SimAction, world: WorldState): string | undefined {
-  const task = action.taskId && world.tasks[action.taskId];
-  if (task && overdue(task, world.tick)) return "Delivery deadline passed";
   // Validate before applying any effects, including auxiliary facts and rewards.
   let usesDose = false;
   for (const effect of action.effects) {
@@ -220,6 +224,8 @@ export function isMeal(task: SimTask): boolean {
 }
 
 export function canApplyAction(action: SimAction, world: WorldState): { ok: true } | { ok: false; reason: string } {
+  const task = action.taskId && world.tasks[action.taskId];
+  if (task && overdue(task, world.tick)) return { ok: false, reason: "Task deadline passed" };
   const production = action.effects.find((effect) => effect.kind === "production");
   if (production) {
     if (action.actionType !== "work" || action.taskType !== production.recipe || action.effects.length !== 1) {
@@ -230,12 +236,14 @@ export function canApplyAction(action: SimAction, world: WorldState): { ok: true
   }
   const operations = action.effects.filter((effect) => effect.kind === "stockOperation");
   if (world.rules === "settlement") {
-    const task = action.taskId && world.tasks[action.taskId];
+    if (action.taskId && !task) return { ok: false, reason: "unknown_task" };
     const feeds = action.effects.some((e) => e.kind === "changeNeed" && e.need === "food" && e.delta < 0);
     if (feeds || (task && isMeal(task) && (operations.length || action.actionType === "complete"))) {
       if (action.actionType !== "complete" || !task || !isMeal(task) || !taskIsAvailable(task, world, action.agentId)
           || world.agents[action.agentId]?.locationId !== task.targetLocationId
           || !isDeepStrictEqual(action.effects, task.effects)) return { ok: false, reason: "invalid_meal" };
+    } else if (task && isMeal(task) && !taskIsActive(task, world, action.agentId)) {
+      return { ok: false, reason: "invalid_meal" };
     }
   }
   if (operations.length > 1) return { ok: false, reason: "multiple_stock_operations" };
@@ -548,11 +556,16 @@ export function addTask(world: WorldState, task: SimTask): void {
   }
 }
 
-export function taskIsAvailable(task: SimTask, world: WorldState, agentId = task.assignedAgentIds[0]): boolean {
-  if (world.rules === "medicine") return task.status === "open" && !medicineObstacle(task, world, agentId);
+export function taskIsActive(task: SimTask, world: WorldSnapshot, agentId = task.assignedAgentIds[0]): boolean {
   if (task.status !== "open" || overdue(task, world.tick)) return false;
-  if (isMeal(task) && (!agentId || !task.assignedAgentIds.includes(agentId)
-      || (world.settlement?.stocks[task.ownerId!]?.food ?? 0) < 1 || isPredicateSatisfied(task.goal, world))) return false;
+  if (isMeal(task)) return task.assignedAgentIds.includes(agentId) && !isPredicateSatisfied(task.goal, world);
+  return !task.assignedAgentIds.length || task.assignedAgentIds.includes(agentId);
+}
+
+export function taskIsAvailable(task: SimTask, world: WorldState, agentId = task.assignedAgentIds[0]): boolean {
+  if (!taskIsActive(task, world, agentId)) return false;
+  if (world.rules === "medicine") return !medicineObstacle(task, world, agentId);
+  if (isMeal(task) && (world.settlement?.stocks[task.ownerId!]?.food ?? 0) < 1) return false;
   if (task.dependencies.some((dependencyId) => world.tasks[dependencyId]?.status !== "completed")) return false;
   if (taskRequiresItem(task)) {
     const item = findItemForTask(task, world);
@@ -564,7 +577,6 @@ export function taskIsAvailable(task: SimTask, world: WorldState, agentId = task
 export function candidateTasksForAgent(agent: Agent, world: WorldState): SimTask[] {
   return Object.values(world.tasks)
     .filter((task) => taskIsAvailable(task, world, agent.id))
-    .filter((task) => task.assignedAgentIds.length === 0 || task.assignedAgentIds.includes(agent.id))
     .sort((a, b) => b.priority - a.priority || (a.deadlineTick ?? Number.MAX_SAFE_INTEGER) - (b.deadlineTick ?? Number.MAX_SAFE_INTEGER));
 }
 
@@ -665,7 +677,14 @@ export function finishWorldTick(world: WorldState): WorldEvent[] {
   // External events and all NPC turns precede expiry, then conflicts are reconciled.
   const events: WorldEvent[] = [];
   for (const task of Object.values(world.tasks)) {
-    if ((task.status === "open" || task.status === "blocked") && overdue(task, world.tick + 1)) {
+    if (task.status !== "open" && task.status !== "blocked") continue;
+    if (task.deadlineTick === undefined || world.tick < task.deadlineTick) continue;
+    if (isMeal(task)) {
+      if (task.deadlineMissedAtTick !== undefined) continue;
+      task.deadlineMissedAtTick = world.tick;
+      events.push(makeEvent(world, "meal_deadline_missed", task.id, undefined, undefined, task.id,
+        { deadlineTick: task.deadlineTick }));
+    } else {
       task.status = "failed";
       events.push(makeEvent(world, "task_expired", task.id, undefined, undefined, task.id, { deadlineTick: task.deadlineTick }));
     }

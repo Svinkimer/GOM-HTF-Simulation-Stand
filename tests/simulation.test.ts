@@ -4,9 +4,9 @@ import { parseArgs, parseCliArgs } from "../src/cli.js";
 import { createAiPlugin, listAiPlugins, normalizePluginId } from "../src/plugins.js";
 import { createScenario } from "../src/scenario.js";
 import { productionAction, type Recipe } from "../src/settlement/production.js";
-import { advanceWorldTick, applyAction, canApplyAction, finishWorldTick, moveAgent } from "../src/world.js";
+import { advanceWorldTick, applyAction, canApplyAction, finishWorldTick, moveAgent, taskIsActive, taskIsAvailable } from "../src/world.js";
 import { runSimulation } from "../src/simulation.js";
-import type { AiPluginId, BenchmarkMetrics, SimAction, SimulationProgress, StockMovement } from "../src/types.js";
+import type { AiPluginId, BenchmarkMetrics, SimAction, SimulationOptions, SimulationProgress, StockMovement } from "../src/types.js";
 
 const implementedPlugins: AiPluginId[] = ["scripted", "goap", "htn", "ghtn", "ma-htn", "gom-htf"];
 
@@ -87,9 +87,84 @@ test("settlement preserves households, supplies, turn order and calendar across 
   assert.equal(changed.schedule.length, 4);
 });
 
+function simulateMeals(seed: string, iterations: number, settlement: SimulationOptions["settlement"]) {
+  return runSimulation({
+    ai: "scripted", scenario: "settlement", agents: 16, locations: 12, seed, iterations,
+    settlement: { householdFood: [0, 0], householdStock: {}, ...settlement },
+  });
+}
+
+test("scripted cooking uses stored grain and the last turn of the deadline remains playable", () => {
+  const { world, actionResults } = simulateMeals("route", 2, {
+    householdStock: { grain: 1 }, mealDeadlineTicks: 1, marketInterval: 1,
+  });
+  const meal = world.tasks["meal-family-1-adult-1-0"]!;
+  const steps = actionResults.filter(({ action }) => action.taskId === meal.id);
+  assert.deepEqual(steps.map(({ tick, action }) => [tick, action.taskType]), [[0, "cook"], [1, "eat"]]);
+  assert.equal(meal.pluginData.completedAtTick, meal.deadlineTick);
+  assert.equal(meal.deadlineMissedAtTick, undefined);
+  assert.deepEqual(world.settlement!.stocks["family-1"], { grain: 0, food: 1 });
+  assert.deepEqual(world.events.filter((e) => e.type === "market_day").map((e) => e.tick), [0, 1]);
+  assert.ok(steps.every(({ success, action }) => success && action.agentId === "family-1-adult-1"));
+});
+
+test("a shared meal links the round trip, harvest, cooking and one serving to the same goal", () => {
+  const { world, actionResults, diagnostics } = simulateMeals("food", 4, { householdStock: { tools: 1 } });
+  const meal = world.tasks["meal-family-1-child-1"]!;
+  const steps = actionResults.filter(({ action }) => action.taskId === meal.id);
+  assert.deepEqual(steps.map(({ tick, action }) => [tick, action.taskType, action.targetLocationId]), [
+    [1, "move", "field"], [2, "harvest", undefined], [2, "cook", undefined],
+    [3, "move", "home1"], [3, "feed_dependent", "home1"],
+  ]);
+  assert.equal(steps[0]!.action.agentId, steps[3]!.action.agentId);
+  assert.equal(world.agents[steps[0]!.action.agentId]!.locationId, "home1");
+  assert.equal(meal.status, "completed");
+  assert.deepEqual(world.settlement!.stocks["family-1"], { tools: 0, grain: 2, food: 1 });
+  for (const id of meal.assignedAgentIds) assert.ok(!world.agents[id]!.activeTasks.includes(meal.id));
+  assert.ok(!world.locations.home1!.tasks.includes(meal.id));
+  for (const plan of diagnostics.plans) {
+    assert.ok(plan.goalTaskId && world.tasks[plan.goalTaskId]);
+    assert.ok(plan.actions.every((action) => action.taskId === plan.goalTaskId));
+  }
+  assert.ok(actionResults.every((r) => r.success && r.action.actionType !== "wait"));
+  assert.equal(new Set(actionResults.map((r) => `${r.tick}:${r.action.agentId}`)).size, actionResults.length);
+});
+
+test("a missed meal stays assigned until served, then hunger can create a new task", () => {
+  const settings = { harvestInterval: 14 };
+  const { world: before, config } = simulateMeals("food", 17, settings);
+  const late = before.tasks["meal-family-1-child-10"]!;
+  assert.equal(late.status, "open");
+  assert.equal(late.deadlineMissedAtTick, 14);
+  for (const id of late.assignedAgentIds) assert.ok(before.agents[id]!.activeTasks.includes(late.id));
+  // The portion is ready now. A planner must not discard the goal just because its target time passed.
+  const plugin = createAiPlugin("gom-htf");
+  plugin.initialize(before, config);
+  const farmer = late.assignedAgentIds.find((id) => before.agents[id]!.locationId === "field")!;
+  const plan = plugin.buildPlan(farmer, before, { tick: before.tick, scenario: config });
+  assert.equal(plan.goalTaskId, late.id);
+  assert.deepEqual(plan.actions.map((a) => a.taskType), ["move", "feed_dependent"]);
+  const { world, actionResults } = simulateMeals("food", 21, settings);
+  const meals = Object.values(world.tasks).filter((task) => task.targetEntityIds.includes("family-1-child"));
+  assert.deepEqual(meals.map((task) => [task.status, task.pluginData.completedAtTick]),
+    [["completed", 3], ["completed", 17], ["open", undefined]]);
+  assert.equal(meals[1]!.deadlineMissedAtTick, 14);
+  const outcomes = world.events.filter((e) => e.taskId === late.id &&
+    ["meal_deadline_missed", "task_expired", "task_completed"].includes(e.type));
+  assert.deepEqual(outcomes.map((e) => [e.tick, e.type]), [[14, "meal_deadline_missed"], [17, "task_completed"]]);
+  for (const id of late.assignedAgentIds) {
+    assert.ok(!world.agents[id]!.activeTasks.includes(late.id));
+    assert.ok(world.agents[id]!.activeTasks.includes(meals[2]!.id));
+  }
+  const servings = actionResults.filter(({ action }) => action.taskId === late.id && action.actionType === "complete");
+  assert.equal(servings.length, 1);
+  assert.deepEqual(servings[0]!.events.find((e) => e.type === "stock_changed")!.payload.changes,
+    [{ ownerId: "family-1", resource: "food", before: 2, spent: 1, received: 0, after: 1 }]);
+});
+
 test("parents share one recurring meal task and spend one serving per child feeding", () => {
   const { world, config, onTick } = createScenario({ seed: "meals", iterations: 12, agentCount: 16,
-    locationCount: 12, settlement: { householdFood: [2, 2] } }, "settlement");
+    locationCount: 12, settlement: { householdFood: [0, 0] } }, "settlement");
   const child = world.agents["family-1-child"]!;
   const parents = world.settlement!.households["family-1"]!.adults;
   const stock = world.settlement!.stocks["family-1"]!;
@@ -100,12 +175,21 @@ test("parents share one recurring meal task and spend one serving per child feed
   assert.equal(child.needs.food, 70);
   const plugin = createAiPlugin("scripted");
   plugin.initialize(world, config);
+  const task = world.tasks[world.agents[parents[0]!]!.activeTasks[0]!]!;
+  assert.ok(taskIsActive(task, world, parents[0]));
+  assert.ok(!taskIsAvailable(task, world, parents[0]));
+  const before = structuredClone(world);
+  const cook = plugin.buildPlan(parents[0]!, world, { tick: world.tick, scenario: config }).actions[0]!;
+  assert.equal(cook.taskType, "cook");
+  assert.deepEqual(world, before);
+  stock.food = 2;
   const plans = parents.map((id) => plugin.buildPlan(id, world, { tick: world.tick, scenario: config }).actions[0]!);
   assert.equal(plans[0]!.taskId, plans[1]!.taskId);
   assert.ok(!applyAction({ ...plans[0]!, agentId: "family-2-adult-1" }, world).success);
   assert.ok(!applyAction({ ...plans[0]!, effects: plans[0]!.effects.slice(1) }, world).success);
   assert.ok(applyAction(plans[1]!, world).success);
   assert.ok(!applyAction(plans[0]!, world).success);
+  assert.ok(!applyAction(cook, world).success);
   assert.equal(stock.food, 1);
   assert.equal(child.needs.food, 25);
   assert.equal(world.tasks[plans[0]!.taskId!]!.status, "completed");
@@ -236,30 +320,15 @@ test("a tool lets a family feed all three residents before the next harvest", ()
     world.agents[children[0]!]!.needs.food = 65;
   }
 
-  // Test policy only: the first adult farms, either adult cooks or serves a meal at home.
   for (let tick = 0; tick < config.iterations; tick++) {
     world.tick = tick;
     advanceWorldTick(world, onTick!(world));
     for (const id of initialConditions!.turnOrder!) {
-      const family = Object.keys(state.households).find((key) => state.households[key]!.adults.includes(id));
-      if (!family) continue;
-      const { home, adults } = state.households[family]!;
-      const stock = state.stocks[family]!;
-      const atField = world.agents[id]!.locationId === "field";
-      const ready = tick >= state.nextHarvestTick[family]!;
-      const food = stock.food ?? 0, grain = stock.grain ?? 0;
-      let action: SimAction | undefined;
-      if (atField && ready) action = productionAction(world, id, "harvest");
-      else if (!atField && food && world.agents[id]!.activeTasks.length) {
-        action = plugin.buildPlan(id, world, { tick, scenario: config }).actions[0];
-      } else if (!atField && food <= 1 && grain) action = productionAction(world, id, "cook");
-      else if (atField || (id === adults[0] && !grain && food <= 2 && tick + 1 >= state.nextHarvestTick[family]!)) {
-        const to = atField ? home : "field";
-        action = { id: `move-${id}-${tick}`, agentId: id, name: "Move", actionType: "move", taskType: "move",
-          targetLocationId: to, targetAgentIds: [], semanticTags: [], preconditions: [], expectedLiterals: [],
-          cost: 1, narrativeRisk: 0, effects: [{ kind: "moveAgent", to }] };
-      }
-      if (action) assert.ok(applyAction(action, world).success);
+      const action = plugin.selectAction(id, world, { tick, scenario: config });
+      if (!action) continue;
+      const result = applyAction(action, world);
+      assert.ok(result.success);
+      plugin.onActionResult(result, world);
     }
     finishWorldTick(world);
   }

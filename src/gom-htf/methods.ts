@@ -1,5 +1,5 @@
 import type { ActionType, AgentId, ItemId, LocationId, RoleId, TaskId, WorldPredicate, WorldSnapshot } from "../types.js";
-import { canCollectAt, canIssueReserve, findItemForTask, isPredicateSatisfied, shortestPath, taskRequiresItem } from "../world.js";
+import { canCollectAt, canIssueReserve, findItemForTask, hardDeadline, isPredicateSatisfied, shortestPath, taskRequiresItem } from "../world.js";
 import type { RankedGoal } from "./goals.js";
 
 export interface MethodConstraints {
@@ -124,7 +124,7 @@ export function decomposeGoal(
   const task = world.tasks[goal.taskId];
   const agent = world.agents[actor];
   const actions: ActionType[] = ["move", "collect", "trade", "complete"];
-  const deadline = Math.min(task?.deadlineTick ?? Infinity, options.deadlineTick ?? Infinity);
+  const deadline = Math.min((task && hardDeadline(task)) ?? Infinity, options.deadlineTick ?? Infinity);
   const limits: MethodConstraints = {
     preconditions: [...(task?.preconditions ?? []), ...(options.preconditions ?? [])],
     protectedFacts: options.protectedFacts ?? [],
