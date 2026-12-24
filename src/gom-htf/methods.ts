@@ -1,6 +1,8 @@
 import type { ActionType, AgentId, ItemId, LocationId, RoleId, TaskId, WorldPredicate, WorldSnapshot } from "../types.js";
 import { canCollectAt, canIssueReserve, findItemForTask, hardDeadline, isPredicateSatisfied, shortestPath, taskRequiresItem } from "../world.js";
 import type { RankedGoal } from "./goals.js";
+import { stepAction, type Operation } from "../settlement/actions.js";
+import { isFallback, settlementOptions } from "../settlement/methods.js";
 
 export interface MethodConstraints {
   preconditions: readonly WorldPredicate[];
@@ -22,6 +24,8 @@ export interface MethodNode {
   itemId?: ItemId;
   recipientId?: AgentId;
   action?: ActionType;
+  operation?: Operation;
+  waitFor?: AgentId;
 }
 
 export interface MethodTrace extends MethodNode {
@@ -117,14 +121,44 @@ function acquireItem(world: WorldSnapshot, actor: AgentId, id: ItemId, limits: M
   return checkDeadline(world, { ...method, itemId: id, locationId });
 }
 
+function settlementTree(world: WorldSnapshot, actor: AgentId, goal: RankedGoal, limits: MethodConstraints): MethodNode {
+  const options = settlementOptions(world, actor).filter((option) => option.taskId === goal.taskId);
+  const choices: { tree: MethodNode; fallback: boolean }[] = [];
+  for (const option of options) {
+    let place = world.agents[actor]!.locationId;
+    const steps: MethodNode[] = [];
+    for (const operation of option.steps) {
+      if (operation.kind === "travel") {
+        steps.push(...travel(world, actor, limits, place, operation.to));
+        place = operation.to;
+      } else {
+        const action = stepAction(world, actor, goal.taskId, operation)!;
+        const primitive = step(action.taskType, actor, limits, action.actionType, place, 1,
+          [{ kind: "agentAt", agentId: actor, locationId: place }]);
+        steps.push({ ...primitive, operation });
+      }
+    }
+    const tree = checkDeadline(world, { ...node(option.name, actor, limits, steps), waitFor: option.waitFor });
+    choices.push({ tree, fallback: isFallback(option) });
+  }
+  // Soft meal targets can be missed. Prefer an on-time method, then the shortest feasible one.
+  const late = (method: MethodNode) => Math.max(0, world.tick + method.ticks - 1 - (goal.deadlineTick ?? Infinity));
+  choices.sort((a, b) => Number(a.fallback) - Number(b.fallback) || late(a.tree) - late(b.tree) || a.tree.ticks - b.tree.ticks);
+  return choices.find(({ tree }) => tree.feasible)?.tree ?? choices[0]?.tree ??
+    node("settlement", actor, limits, [], goal.blockedReason ?? "no_method");
+}
+
 export function decomposeGoal(
   world: WorldSnapshot, actor: AgentId, goal: RankedGoal,
   options: Partial<MethodConstraints> = {}, journal?: MethodTrace[],
 ): MethodTrace {
   const task = world.tasks[goal.taskId];
   const agent = world.agents[actor];
-  const actions: ActionType[] = ["move", "collect", "trade", "complete"];
-  const deadline = Math.min((task && hardDeadline(task)) ?? Infinity, options.deadlineTick ?? Infinity);
+  const actions: ActionType[] = world.rules === "settlement" ? ["move", "work", "social", "trade", "complete"]
+    : ["move", "collect", "trade", "complete"];
+  const taskDeadline = !task ? goal.deadlineTick : task.status === "open" || task.status === "blocked"
+    ? hardDeadline(task) : undefined;
+  const deadline = Math.min(taskDeadline ?? Infinity, options.deadlineTick ?? Infinity);
   const limits: MethodConstraints = {
     preconditions: [...(task?.preconditions ?? []), ...(options.preconditions ?? [])],
     protectedFacts: options.protectedFacts ?? [],
@@ -142,6 +176,14 @@ export function decomposeGoal(
     journal?.push(structuredClone(result));
     return result;
   };
+  if (world.rules === "settlement") {
+    const tree = !agent?.roles.some((r) => r.id === goal.roleId) ? node("settlement", actor, limits, [], "wrong_role")
+      : !conditionsHold(world, actor, limits) ? node("settlement", actor, limits, [], "precondition")
+      : settlementTree(world, actor, goal, limits);
+    const result = { tick: world.tick, roleId: goal.roleId, taskId: goal.taskId, ...tree };
+    journal?.push(structuredClone(result));
+    return result;
+  }
   if (!task || !agent || !task.assignedAgentIds.includes(actor) || !agent.roles.some((r) => r.id === goal.roleId)) {
     return trace([], "wrong_role");
   }

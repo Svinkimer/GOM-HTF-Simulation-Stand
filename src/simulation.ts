@@ -24,6 +24,10 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
 
   const actionResults: ActionResult[] = [];
   const agentIds = initialConditions?.turnOrder ?? Object.keys(world.agents).sort();
+  // The simulator owns the calendar. Planners only see events that have already reached the world.
+  const observation = config.settlement ? {
+    ...config, settlement: { ...config.settlement, threatTicks: [], illnesses: [], medicineRestocks: [] },
+  } : config;
   let intervention: Intervention | undefined;
   let awaitingRequest = !!(options.playerDecision || hooks.onRequest);
   let actionsApplied = 0;
@@ -66,7 +70,7 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
       if (step?.action.agentId === agentId) continue;
       const action = plugin.selectAction(agentId, snapshotWorld(world), {
         tick,
-        scenario: config,
+        scenario: observation,
         searchMode: options.searchMode,
         searchLimits: options.searchLimits,
         onPlanningRequest: hooks.onPlanningRequest,

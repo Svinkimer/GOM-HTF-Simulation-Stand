@@ -14,7 +14,7 @@ export type Recipe = keyof typeof recipes;
 
 export function productionAction(world: WorldSnapshot, agentId: AgentId, recipe: Recipe, taskId?: TaskId): SimAction {
   return {
-    id: `${recipe}-${agentId}-${world.tick}`, agentId, name: recipes[recipe].name,
+    id: `${recipe}-${agentId}-${world.tick}${taskId ? "-" + taskId : ""}`, agentId, name: recipes[recipe].name,
     actionType: "work", taskType: recipe, taskId, targetAgentIds: [], semanticTags: ["production"],
     cost: 1, narrativeRisk: 0, expectedLiterals: [], preconditions: [], effects: [{ kind: "production", recipe }],
   };

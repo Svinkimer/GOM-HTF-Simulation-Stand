@@ -9,6 +9,7 @@ export const defaultSearchLimits = { maxDepth: 16, maxExpansions: 256 };
 
 export interface PlanningTrace {
   replan?: { previousPlanId: string; tick: number; reason: string };
+  change?: { from: TaskId; to?: TaskId; reason: string; resumed: boolean };
   goals: RankedGoal[];
   methods: MethodTrace[];
   searches: (Omit<SearchResult, "plan"> & { taskId: TaskId; step: string; mode: SearchMode })[];
@@ -79,6 +80,10 @@ export function planGoal(world: WorldSnapshot, actor: AgentId, goal: RankedGoal,
     if (!goalReached(state)) return reject("subgoal_not_reached");
     current = state.world;
   }
-  if (!actions.length || current.tasks[goal.taskId]?.status !== "completed") return reject("goal_not_reached");
+  // A local plan can end at a real offer, a delivery point or a shift change.
+  // The other party's turn is not part of this NPC's search.
+  if (!actions.length || (world.rules !== "settlement" && current.tasks[goal.taskId]?.status !== "completed")) {
+    return reject("goal_not_reached");
+  }
   return actions;
 }

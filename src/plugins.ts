@@ -2,7 +2,7 @@ import { performance } from "node:perf_hooks";
 import { rankGoals } from "./gom-htf/goals.js";
 import { createIntentions, recordIntentionResult, selectIntentionAction, type IntentionState } from "./gom-htf/intentions.js";
 import { continuationError, defaultSearchLimits, planGoal, refusalKey, type PlanningTrace } from "./gom-htf/planner.js";
-import { scriptedSettlementAction } from "./settlement/economy.js";
+import { settlementPlan } from "./settlement/policies.js";
 import type {
   ActionResult,
   Agent,
@@ -170,7 +170,14 @@ abstract class BasePlugin implements AiPlugin {
   }
 
   protected reusePlan(plan: AiPlan, world: WorldSnapshot): boolean {
-    return plan.actions.length > 0 && this.isPlanStillUsable(plan, world);
+    // The pantry, the counterparty and the available time may all have changed since the last turn.
+    return world.rules !== "settlement" && plan.actions.length > 0 && this.isPlanStillUsable(plan, world);
+  }
+
+  protected settlement(agentId: AgentId, world: WorldSnapshot, context: PlanningContext,
+                       policy: Exclude<AiPluginId, "gom-htf">): AiPlan {
+    const actions = settlementPlan(world, agentId, policy);
+    return this.createPlan(agentId, undefined, actions, context);
   }
 
   protected captureRequest?(attemptId: number, agentId: AgentId, world: WorldSnapshot, context: PlanningContext): void;
@@ -360,7 +367,7 @@ export class GomHtfPlugin extends BasePlugin {
   }
 
   protected reusePlan(plan: AiPlan, world: WorldSnapshot): boolean {
-    if (!plan.actions.length) return false;
+    if (world.rules === "settlement" || !plan.actions.length) return false;
     if (this.invalidate(plan, world, world.tick) || rankGoals(world, plan.agentId).selectedTaskId !== plan.goalTaskId) return false;
     const state = this.intentions.get(plan.agentId)!;
     return !!selectIntentionAction(state, world, ({ goal }) =>
@@ -386,11 +393,28 @@ export class GomHtfPlugin extends BasePlugin {
   planIntention(state: IntentionState, world: WorldSnapshot, context: PlanningContext): AiPlan {
     const { agentId } = state;
     const trace: PlanningTrace = { goals: [], methods: [], searches: [], rejected: [] };
+    const previous = state.lastTaskId;
+    const previousMethod = previous && state.intentions[previous]?.method;
     let actions: SimAction[] = [];
     const selected = selectIntentionAction(state, world, (intention, protectedItems) => {
       actions = planGoal(world, agentId, intention.goal, protectedItems, trace, context.searchMode, context.searchLimits);
       return actions[0] ?? null;
     });
+    if (world.rules === "settlement") {
+      const current = selected?.taskId;
+      const method = current && trace.methods.at(-1)?.name;
+      if (previous && (previous !== current || previousMethod !== method)) {
+        const prior = state.intentions[previous]!;
+        const resumed = !!current && current !== previous && state.intentions[current]!.completedSteps.length > 0;
+        const reason = state.cause ?? prior.reason ?? (prior.status === "completed" ? "completed"
+          : previous === current ? "method_changed" : "higher_priority");
+        trace.change = { from: previous, to: current, reason, resumed };
+      }
+      if (current) {
+        state.intentions[current]!.method = method;
+        delete state.cause;
+      }
+    }
     for (const intention of Object.values(state.intentions)) {
       if (intention.status === "completed" || intention.status === "failed") continue;
       trace.goals.push(intention.goal);
@@ -414,14 +438,31 @@ export class GomHtfPlugin extends BasePlugin {
 
   onActionResult(result: ActionResult, world: WorldState): void {
     const actor = result.action.agentId;
-    recordIntentionResult(this.intentions.get(actor)!, result);
+    recordIntentionResult(this.intentions.get(actor)!, result, world);
     const plan = this.planCache.get(actor);
-    if (plan) this.invalidate(plan, world, result.tick + 1, result.success ? undefined : result.reason ?? "action_failed");
+    if (plan && world.rules !== "settlement") {
+      this.invalidate(plan, world, result.tick + 1, result.success ? undefined : result.reason ?? "action_failed");
+    }
     super.onActionResult(result, world);
   }
 
   onWorldEvent(event: WorldEvent, world: WorldState): void {
     if (event.type !== "resource_shifted") super.onWorldEvent(event, world);
+    if (world.rules === "settlement") {
+      for (const [actor, state] of this.intentions) {
+        if (!state.lastTaskId) continue;
+        const task = world.tasks[state.lastTaskId];
+        if (actor === event.agentId && ["illness_started", "recovered"].includes(event.type)) {
+          state.cause = event.type;
+        } else if (event.type === "order_refused" && event.taskId === state.lastTaskId) {
+          state.cause = "order_refused";
+        } else if (event.type === "stock_changed" && event.payload.status === "fulfilled" &&
+            (task?.ownerId === event.payload.from || task?.ownerId === event.payload.to)) {
+          state.cause = "sale";
+        }
+      }
+      return;
+    }
     if (event.type === "plan_built" || event.type.startsWith("action_")) return;
     for (const plan of this.planCache.values()) {
       if (event.type === "agent_moved" && event.agentId !== plan.agentId) continue;
@@ -439,11 +480,7 @@ class ScriptedPlugin extends BasePlugin {
 
   buildPlan(agentId: AgentId, world: WorldSnapshot, context: PlanningContext): AiPlan {
     const agent = getAgent(world, agentId);
-    if (world.rules === "settlement") {
-      const action = scriptedSettlementAction(world, agentId);
-      if (action) return this.createPlan(agentId, world.tasks[action.taskId!], [action], context);
-      return this.waitPlan(agentId, context, world);
-    }
+    if (world.rules === "settlement") return this.settlement(agentId, world, context, this.id);
     // Keep assignment order even when another goal could bypass a blocked delivery.
     for (const id of agent.activeTasks) {
       const task = world.tasks[id];
@@ -471,6 +508,7 @@ class GoapPlugin extends BasePlugin {
   readonly architecture = "GOAP" as const;
 
   buildPlan(agentId: AgentId, worldSnapshot: WorldSnapshot, context: PlanningContext): AiPlan {
+    if (worldSnapshot.rules === "settlement") return this.settlement(agentId, worldSnapshot, context, this.id);
     const world = worldSnapshot as WorldState;
     const agent = getAgent(world, agentId);
     const tasks = candidateTasksForAgent(agent, world).slice(0, this.constants.searchLimit);
@@ -492,6 +530,7 @@ class HtnPlugin extends BasePlugin {
   readonly architecture = "HTN" as const;
 
   buildPlan(agentId: AgentId, worldSnapshot: WorldSnapshot, context: PlanningContext): AiPlan {
+    if (worldSnapshot.rules === "settlement") return this.settlement(agentId, worldSnapshot, context, this.id);
     const world = worldSnapshot as WorldState;
     const agent = getAgent(world, agentId);
     const task = agent.activeTasks.map((taskId) => world.tasks[taskId]).find((candidate) => candidate && taskIsAvailable(candidate, world, agent.id));
@@ -510,6 +549,7 @@ class GhtnPlugin extends BasePlugin {
   readonly architecture = "GHTN" as const;
 
   buildPlan(agentId: AgentId, worldSnapshot: WorldSnapshot, context: PlanningContext): AiPlan {
+    if (worldSnapshot.rules === "settlement") return this.settlement(agentId, worldSnapshot, context, this.id);
     const world = worldSnapshot as WorldState;
     const agent = getAgent(world, agentId);
     const tasks = candidateTasksForAgent(agent, world);
@@ -531,6 +571,7 @@ class MaHtnPlugin extends BasePlugin {
   readonly architecture = "MA_HTN" as const;
 
   buildPlan(agentId: AgentId, worldSnapshot: WorldSnapshot, context: PlanningContext): AiPlan {
+    if (worldSnapshot.rules === "settlement") return this.settlement(agentId, worldSnapshot, context, this.id);
     const world = worldSnapshot as WorldState;
     const agent = getAgent(world, agentId);
     const tasks = candidateTasksForAgent(agent, world);

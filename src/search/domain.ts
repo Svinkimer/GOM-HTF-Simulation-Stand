@@ -1,12 +1,14 @@
+import { isDeepStrictEqual } from "node:util";
 import type { MethodConstraints, MethodNode } from "../gom-htf/methods.js";
 import { issueReserveAction } from "../scenarios/medicine.js";
+import { confirmedStep, stepAction, type Operation } from "../settlement/actions.js";
 import type { AgentId, SimAction, TaskId, WorldPredicate, WorldSnapshot, WorldState } from "../types.js";
 import { applyAction, canApplyAction, canIssueReserve, findItemForTask, isPredicateSatisfied, taskRequiresItem } from "../world.js";
 
 export interface SearchTask {
   actor: AgentId;
   taskId: TaskId;
-  goal: WorldPredicate;
+  goal: WorldPredicate | { kind: "settlement"; operation: Operation };
   constraints: MethodConstraints;
 }
 
@@ -14,21 +16,24 @@ export interface SearchState {
   world: WorldState;
   task: SearchTask;
   entrySatisfied: boolean;
+  confirmed?: boolean;
 }
 
 // Transitions clone the same query, preserving field order. Event IDs and the
 // route taken to reach this state do not affect the local action rules.
-export function stateKey({ world, task, entrySatisfied }: SearchState): string {
+export function stateKey({ world, task, entrySatisfied, confirmed }: SearchState): string {
   const { tick, rules, agents, locations, items, tasks, facts, guildOrders } = world;
   return JSON.stringify([task, entrySatisfied, tick, rules, agents, locations, items, tasks, facts, guildOrders,
-    world.playerRequest, world.settlement]);
+    world.playerRequest, world.settlement, confirmed]);
 }
 
 export function searchTaskForStep(taskId: TaskId, step: MethodNode): SearchTask {
   const { actor, constraints, action, locationId, itemId, recipientId } = step;
   if (!step.feasible) throw new Error(`Infeasible step: ${step.reason}`);
-  let goal: WorldPredicate;
-  if (action === "move" && locationId) {
+  let goal: SearchTask["goal"];
+  if (step.operation) {
+    goal = { kind: "settlement", operation: step.operation };
+  } else if (action === "move" && locationId) {
     goal = { kind: "agentAt", locationId };
   } else if (action === "collect" && itemId) {
     goal = { kind: "hasItem", agentId: actor, itemId };
@@ -57,9 +62,9 @@ export function createSearchState(world: WorldSnapshot, task: SearchTask): Searc
   return { world: copyWorld(world), task: structuredClone(task), entrySatisfied };
 }
 
-export function goalReached({ world, task, entrySatisfied }: SearchState): boolean {
+export function goalReached({ world, task, entrySatisfied, confirmed }: SearchState): boolean {
   return entrySatisfied && holds(world, task.actor, task.constraints.protectedFacts) &&
-    isPredicateSatisfied(task.goal, world, task.actor);
+    (task.goal.kind === "settlement" ? !!confirmed : isPredicateSatisfied(task.goal, world, task.actor));
 }
 
 function withinLimits(state: SearchState, action: SimAction): boolean {
@@ -68,6 +73,10 @@ function withinLimits(state: SearchState, action: SimAction): boolean {
   if (!entrySatisfied || action.agentId !== actor || !constraints.allowedActions.includes(action.actionType)) return false;
   if (constraints.deadlineTick !== undefined && world.tick > constraints.deadlineTick) return false;
   if (!holds(world, actor, constraints.protectedFacts)) return false;
+  if (goal.kind === "settlement") {
+    return world.rules === "settlement" && action.taskId === taskId &&
+      isDeepStrictEqual(action, stepAction(world, actor, taskId, goal.operation));
+  }
   if (action.actionType === "trade") {
     if (goal.kind !== "hasItem" || goal.agentId !== action.targetAgentIds[0] || goal.itemId !== action.targetItemId) return false;
   } else if (action.taskId !== taskId || !["move", "collect", "complete"].includes(action.actionType)) return false;
@@ -85,6 +94,15 @@ export function actionOptions(state: SearchState): SimAction[] {
   const { world, task: { actor, taskId, goal, constraints } } = state;
   const agent = world.agents[actor];
   if (!agent || goalReached(state)) return [];
+  if (world.rules === "settlement") {
+    if (goal.kind === "settlement") {
+      const action = stepAction(world, actor, taskId, goal.operation);
+      return action && constraints.allowedActions.includes(action.actionType) ? [action] : [];
+    }
+    if (goal.kind !== "agentAt" || !constraints.allowedActions.includes("move")) return [];
+    return world.locations[agent.locationId]!.neighbors.map(({ to }) =>
+      stepAction(world, actor, taskId, { kind: "travel", to })!);
+  }
   const task = world.tasks[taskId];
   const actions: SimAction[] = [];
   const base = {
@@ -143,7 +161,9 @@ export function transition(state: SearchState, action: SimAction): SearchState |
   const world = copyWorld(state.world);
   const result = applyAction(action, world);
   if (!result.success || !holds(world, state.task.actor, state.task.constraints.protectedFacts)) return null;
+  const operation = state.task.goal.kind === "settlement";
+  if (operation && !confirmedStep(result)) return null;
   world.events.length = 0;
   world.tick++;
-  return { ...state, world };
+  return operation ? { ...state, world, confirmed: true } : { ...state, world };
 }
