@@ -2,6 +2,7 @@ import { makeEvent } from "../events.js";
 import { Rng } from "../random.js";
 import type { ScenarioBuildOptions, ScenarioBuildResult } from "../scenario.js";
 import { validateStocks } from "../settlement/stock.js";
+import type { SettlementOrder } from "../settlement/orders.js";
 import { addTask } from "../world.js";
 import type { AgentId, LocationId, SkillTag, Stock, WorldState } from "../types.js";
 
@@ -26,6 +27,9 @@ export interface SettlementConfig {
 }
 
 export interface SettlementState {
+  orders: Record<string, SettlementOrder>;
+  marketDayTick?: number;
+  nextMarketTick?: number;
   farming: Pick<SettlementConfig, "toolDurability" | "harvestInterval" | "harvestYield" | "manualYield">;
   nextHarvestTick: Record<string, number>;
   toolUsesLeft: Record<string, number>;
@@ -116,6 +120,7 @@ export function createSettlement(options: ScenarioBuildOptions, world: WorldStat
 
   world.rules = "settlement";
   const settlement: SettlementState = {
+    orders: {},
     farming: { toolDurability, harvestInterval, harvestYield, manualYield },
     nextHarvestTick: {}, toolUsesLeft: {},
     households: {},
@@ -192,12 +197,17 @@ export function createSettlement(options: ScenarioBuildOptions, world: WorldStat
   const byTick = new Map(schedule.map((event) => [event.tick, event]));
   return {
     config: { id: "settlement", seed, iterations, settlement: settings, agentCount: turnOrder.length,
-      locationCount: Object.keys(places).length, domainTaskTypes: ["eat", "feed_dependent"], noveltyDenominator: 10 },
+      locationCount: Object.keys(places).length, domainTaskTypes: ["eat", "feed_dependent", "buy", "sell",
+        "neighbor", "supply", "forge"], noveltyDenominator: 10 },
     world,
     initialConditions: structuredClone({ world, turnOrder, schedule }),
     onTick(state) {
       advanceHunger(state, settings);
       const event = byTick.get(state.tick);
+      if (event) {
+        state.settlement!.marketDayTick = state.tick;
+        state.settlement!.nextMarketTick = state.tick + marketInterval;
+      }
       return event ? [makeEvent(state, event.type, "Торговый день", undefined, undefined, undefined,
         { locationId: event.locationId })] : [];
     },

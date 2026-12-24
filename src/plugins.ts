@@ -2,7 +2,7 @@ import { performance } from "node:perf_hooks";
 import { rankGoals } from "./gom-htf/goals.js";
 import { createIntentions, recordIntentionResult, selectIntentionAction, type IntentionState } from "./gom-htf/intentions.js";
 import { continuationError, defaultSearchLimits, planGoal, refusalKey, type PlanningTrace } from "./gom-htf/planner.js";
-import { scriptedMealAction } from "./settlement/actions.js";
+import { scriptedSettlementAction } from "./settlement/economy.js";
 import type {
   ActionResult,
   Agent,
@@ -265,7 +265,7 @@ abstract class BasePlugin implements AiPlugin {
       id: `${this.id}-plan-${context.tick}-${agentId}-${this.diagnostics.plansBuilt + 1}`,
       agentId,
       architecture: this.architecture,
-      goalTaskId: task?.id,
+      goalTaskId: task?.id ?? actions[0]?.taskId,
       createdAtTick: context.tick,
       actions,
       taskTypes: actions.map((action) => action.taskType),
@@ -440,12 +440,8 @@ class ScriptedPlugin extends BasePlugin {
   buildPlan(agentId: AgentId, world: WorldSnapshot, context: PlanningContext): AiPlan {
     const agent = getAgent(world, agentId);
     if (world.rules === "settlement") {
-      const tasks = agent.activeTasks.map((id) => world.tasks[id]).filter((task) => task && isMeal(task))
-        .sort((a, b) => b.priority - a.priority);
-      for (const task of tasks) {
-        const action = scriptedMealAction(world, agentId, task);
-        if (action) return this.createPlan(agentId, task, [action], context);
-      }
+      const action = scriptedSettlementAction(world, agentId);
+      if (action) return this.createPlan(agentId, world.tasks[action.taskId!], [action], context);
       return this.waitPlan(agentId, context, world);
     }
     // Keep assignment order even when another goal could bypass a blocked delivery.

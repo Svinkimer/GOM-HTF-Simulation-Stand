@@ -179,6 +179,7 @@ export interface StockOperation {
 
 export type WorldEffect =
   | { kind: "production"; recipe: import("./settlement/production.js").Recipe }
+  | import("./settlement/orders.js").OrderEffect
   | StockOperation
   | { kind: "moveAgent"; agentId?: AgentId; to: LocationId }
   | { kind: "transferItemToAgent"; agentId?: AgentId; itemId: ItemId }

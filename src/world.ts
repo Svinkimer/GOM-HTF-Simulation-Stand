@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { makeEvent } from "./events.js";
-import { applyStock, prepareStock } from "./settlement/stock.js";
+import { applyStock, availableStock, prepareStock } from "./settlement/stock.js";
+import { applyOrder, expireOrder, familyOf, orderError, orderTask } from "./settlement/orders.js";
 import { applyProduction, productionError } from "./settlement/production.js";
 import { confirmGuildDelivery, expireGuildOrders } from "./social.js";
 export { makeEvent } from "./events.js";
@@ -114,6 +115,7 @@ function deliveryFor(world: WorldState, task: SimTask, actor: AgentId): SimTask 
 
 function completionError(world: WorldState, task: SimTask, actor: AgentId, completedBy = actor): string | undefined {
   if (overdue(task, world.tick)) return "Task deadline passed";
+  if (world.settlement?.orders[task.id]) return "order_requires_delivery";
   if (isMeal(task) && !isPredicateSatisfied(task.goal, world)) return "Meal goal not satisfied";
   task = deliveryFor(world, task, actor);
   if (world.rules === "medicine") {
@@ -224,8 +226,31 @@ export function isMeal(task: SimTask): boolean {
 }
 
 export function canApplyAction(action: SimAction, world: WorldState): { ok: true } | { ok: false; reason: string } {
-  const task = action.taskId && world.tasks[action.taskId];
-  if (task && overdue(task, world.tick)) return { ok: false, reason: "Task deadline passed" };
+  const task = action.taskId ? world.tasks[action.taskId] : undefined;
+  const contract = task && world.settlement?.orders[task.id];
+  if (contract && task.status !== "open") {
+    // Returning from a handover is still possible after the contract closes, but not another delivery.
+    const family = familyOf(world, action.agentId);
+    const home = family && world.settlement!.households[family]!.home;
+    const from = world.agents[action.agentId]?.locationId;
+    if (action.actionType !== "move" || !from || !home || shortestPath(world, from, home)[1] !== action.targetLocationId) {
+      return { ok: false, reason: "inactive_order" };
+    }
+  } else if (task && overdue(task, world.tick)) return { ok: false, reason: "Task deadline passed" };
+  const order = action.effects.find((effect) => effect.kind === "order");
+  if (order) {
+    const type = order.step === "deliver" ? "trade" : "social";
+    if (action.actionType !== type || action.effects.length !== 1 || action.taskType !== `order_${order.step}`) {
+      return { ok: false, reason: "invalid_order_action" };
+    }
+    const error = orderError(world, action.agentId, order, action.taskId);
+    if (error) return { ok: false, reason: error };
+    const counterparty = order.step === "offer" ? order.request.executorId : contract!.issuerId;
+    if (action.targetAgentIds.length !== 1 || action.targetAgentIds[0] !== counterparty ||
+        (order.step !== "offer" && action.targetLocationId !== contract!.locationId)) {
+      return { ok: false, reason: "invalid_order_action" };
+    }
+  }
   const production = action.effects.find((effect) => effect.kind === "production");
   if (production) {
     if (action.actionType !== "work" || action.taskType !== production.recipe || action.effects.length !== 1) {
@@ -236,7 +261,17 @@ export function canApplyAction(action: SimAction, world: WorldState): { ok: true
   }
   const operations = action.effects.filter((effect) => effect.kind === "stockOperation");
   if (world.rules === "settlement") {
-    if (action.taskId && !task) return { ok: false, reason: "unknown_task" };
+    if (action.taskId && !task && order?.step !== "offer") return { ok: false, reason: "unknown_task" };
+    if (operations.length && (!task || !isMeal(task))) return { ok: false, reason: "unauthorized_stock" };
+    if (action.actionType === "move" || action.effects.some((e) => e.kind === "moveAgent")) {
+      const [effect] = action.effects;
+      if (action.actionType !== "move" || action.effects.length !== 1 || effect?.kind !== "moveAgent"
+          || effect.to !== action.targetLocationId
+          || (effect.agentId && effect.agentId !== action.agentId)) return { ok: false, reason: "invalid_move" };
+    }
+    if (contract && !task.assignedAgentIds.includes(action.agentId)) {
+      return { ok: false, reason: "wrong_participant" };
+    }
     const feeds = action.effects.some((e) => e.kind === "changeNeed" && e.need === "food" && e.delta < 0);
     if (feeds || (task && isMeal(task) && (operations.length || action.actionType === "complete"))) {
       if (action.actionType !== "complete" || !task || !isMeal(task) || !taskIsAvailable(task, world, action.agentId)
@@ -319,8 +354,27 @@ export function applyEffect(
   switch (effect.kind) {
     case "production":
       return agentId ? applyProduction(world, agentId, effect.recipe, actionId, taskId) : null;
-    case "stockOperation":
+    case "order": {
+      if (!agentId || !taskId) return null;
+      const event = applyOrder(world, agentId, effect, actionId, taskId);
+      if (!event) return null;
+      if (effect.step === "offer") addTask(world, orderTask(world.settlement!.orders[taskId]!));
+      if (effect.step === "deliver" || effect.step === "refuse") {
+        const task = world.tasks[taskId]!;
+        task.status = effect.step === "deliver" ? "completed" : "failed";
+        if (task.status === "completed") {
+          task.pluginData.completedAtTick = world.tick;
+          task.pluginData.completedBy = agentId;
+        }
+        clearAssignments(world, task);
+      }
+      return event;
+    }
+    case "stockOperation": {
+      const task = taskId && world.tasks[taskId];
+      if (!task || !isMeal(task) || !isDeepStrictEqual(task.effects[0], effect)) return null;
       return agentId ? applyStock(world, agentId, effect, actionId, taskId) : null;
+    }
     case "moveAgent": {
       if (!agentId) return null;
       moveAgent(world, agentId, effect.to);
@@ -338,16 +392,11 @@ export function applyEffect(
     }
     case "completeTask": {
       const task = world.tasks[effect.taskId];
-      if (!task || (!agentId && world.rules === "medicine")) return null;
+      if (!task || world.settlement?.orders[task.id] || (!agentId && world.rules === "medicine")) return null;
       if (agentId && completionError(world, task, agentId, effect.completedBy)) return null;
       if (isMeal(task)) {
         if (task.status !== "open" || !isPredicateSatisfied(task.goal, world)) return null;
-        for (const id of task.assignedAgentIds) {
-          const agent = world.agents[id]!;
-          agent.activeTasks = agent.activeTasks.filter((id) => id !== task.id);
-        }
-        const home = world.locations[task.targetLocationId!]!;
-        home.tasks = home.tasks.filter((id) => id !== task.id);
+        clearAssignments(world, task);
       }
       const doseId = agentId ? deliveryFor(world, task, agentId).requiredDoseId : task.requiredDoseId;
       if (doseId) {
@@ -556,6 +605,15 @@ export function addTask(world: WorldState, task: SimTask): void {
   }
 }
 
+function clearAssignments(world: WorldState, task: SimTask): void {
+  for (const id of task.assignedAgentIds) {
+    const agent = world.agents[id]!;
+    agent.activeTasks = agent.activeTasks.filter((id) => id !== task.id);
+  }
+  const location = world.locations[task.targetLocationId!]!;
+  location.tasks = location.tasks.filter((id) => id !== task.id);
+}
+
 export function taskIsActive(task: SimTask, world: WorldSnapshot, agentId = task.assignedAgentIds[0]): boolean {
   if (task.status !== "open" || overdue(task, world.tick)) return false;
   if (isMeal(task)) return task.assignedAgentIds.includes(agentId) && !isPredicateSatisfied(task.goal, world);
@@ -565,7 +623,9 @@ export function taskIsActive(task: SimTask, world: WorldSnapshot, agentId = task
 export function taskIsAvailable(task: SimTask, world: WorldState, agentId = task.assignedAgentIds[0]): boolean {
   if (!taskIsActive(task, world, agentId)) return false;
   if (world.rules === "medicine") return !medicineObstacle(task, world, agentId);
-  if (isMeal(task) && (world.settlement?.stocks[task.ownerId!]?.food ?? 0) < 1) return false;
+  if (isMeal(task) && (!world.settlement || availableStock(world, task.ownerId!, "food") < 1)) return false;
+  const order = world.settlement?.orders[task.id];
+  if (order) return !orderError(world, agentId, { kind: "order", step: "deliver", orderId: task.id }, task.id);
   if (task.dependencies.some((dependencyId) => world.tasks[dependencyId]?.status !== "completed")) return false;
   if (taskRequiresItem(task)) {
     const item = findItemForTask(task, world);
@@ -686,7 +746,12 @@ export function finishWorldTick(world: WorldState): WorldEvent[] {
         { deadlineTick: task.deadlineTick }));
     } else {
       task.status = "failed";
-      events.push(makeEvent(world, "task_expired", task.id, undefined, undefined, task.id, { deadlineTick: task.deadlineTick }));
+      const event = makeEvent(world, "task_expired", task.id, undefined, undefined, task.id, { deadlineTick: task.deadlineTick });
+      if (world.settlement?.orders[task.id]) {
+        expireOrder(world, event);
+        clearAssignments(world, task);
+      }
+      events.push(event);
     }
   }
   expireGuildOrders(world, events);

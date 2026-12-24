@@ -3,10 +3,12 @@ import test from "node:test";
 import { parseArgs, parseCliArgs } from "../src/cli.js";
 import { createAiPlugin, listAiPlugins, normalizePluginId } from "../src/plugins.js";
 import { createScenario } from "../src/scenario.js";
+import { moveStep, offerAction, orderAction } from "../src/settlement/actions.js";
 import { productionAction, type Recipe } from "../src/settlement/production.js";
+import { availableStock, prepareStock } from "../src/settlement/stock.js";
 import { advanceWorldTick, applyAction, canApplyAction, finishWorldTick, moveAgent, taskIsActive, taskIsAvailable } from "../src/world.js";
 import { runSimulation } from "../src/simulation.js";
-import type { AiPluginId, BenchmarkMetrics, SimAction, SimulationOptions, SimulationProgress, StockMovement } from "../src/types.js";
+import type { AiPluginId, BenchmarkMetrics, SimAction, SimulationOptions, SimulationProgress, StockOperation } from "../src/types.js";
 
 const implementedPlugins: AiPluginId[] = ["scripted", "goap", "htn", "ghtn", "ma-htn", "gom-htf"];
 
@@ -204,25 +206,34 @@ test("parents share one recurring meal task and spend one serving per child feed
 });
 
 test("settlement production balances raw materials, shared tool wear and meals", () => {
-  const { world } = createScenario({ seed: "production", iterations: 10, agentCount: 16, locationCount: 12,
-    settlement: { harvestInterval: 1, householdFood: [0, 0], householdStock: {}, smithyStock: {} } }, "settlement");
+  const { world } = createScenario({ seed: "production", iterations: 20, agentCount: 16, locationCount: 12,
+    settlement: { harvestInterval: 1, householdFood: [0, 0], householdStock: { money: 3 }, smithyStock: {} } }, "settlement");
   const { stocks, toolUsesLeft } = world.settlement!;
   const family = stocks["family-1"]!;
+  const first = "family-1-adult-1", second = "family-1-adult-2";
   const work = (actor: string, recipe: Recipe) => applyAction(productionAction(world, actor, recipe), world);
   assert.equal(work("miner", "forge_tool").reason, "wrong_role");
   assert.ok(work("miner", "mine_iron").success);
   assert.ok(work("woodcutter", "chop_wood").success);
-  function transfer(from: string, to: string, resource: "iron" | "wood" | "tools") {
-    const id = `transfer-${resource}`;
-    assert.ok(applyAction({
-      id, agentId: from === "smithy" ? "smith" : from, name: id, actionType: "trade", taskType: "transfer",
-      targetAgentIds: [], semanticTags: [], preconditions: [], expectedLiterals: [], cost: 1, narrativeRisk: 0,
-      effects: [{ kind: "stockOperation", operationId: id, movements: [{ kind: "transfer", from, to, resource, quantity: 1 }] }],
-    }, world).success);
+  function transfer(issuer: string, executorId: string, resource: "iron" | "wood" | "tools") {
+    const request = offerAction(world, issuer, {
+      kind: resource === "tools" ? "forge" : "supply", executorId, resource, quantity: 1, deadlineTick: 19,
+    });
+    assert.ok(applyAction(request, world).success);
+    const id = request.taskId!;
+    assert.ok(applyAction(orderAction(world, executorId, id, "accept"), world).success);
+    const traveler = resource === "tools" ? issuer : executorId;
+    while (world.agents[traveler]!.locationId !== "smithy") {
+      world.tick++;
+      assert.ok(applyAction(moveStep(world, traveler, id, "smithy")!, world).success);
+    }
+    world.tick++;
+    assert.ok(applyAction(orderAction(world, executorId, id, "deliver"), world).success);
+    world.tick++;
   }
   world.tick++;
-  transfer("miner", "smithy", "iron");
-  transfer("woodcutter", "smithy", "wood");
+  transfer("smith", "miner", "iron");
+  transfer("smith", "woodcutter", "wood");
   const alternative = structuredClone(world);
   assert.ok(applyAction(productionAction(alternative, "smith", "forge_weapon"), alternative).success);
   assert.deepEqual(alternative.settlement!.stocks.smithy, { iron: 0, wood: 0, weapons: 1 });
@@ -230,8 +241,8 @@ test("settlement production balances raw materials, shared tool wear and meals",
   world.tick++;
   assert.equal(work("smith", "forge_weapon").reason, "insufficient_stock");
   assert.deepEqual(stocks.smithy, { iron: 0, wood: 0, tools: 1 });
-  transfer("smithy", "family-1", "tools");
-  const first = "family-1-adult-1", second = "family-1-adult-2";
+  transfer(first, "smith", "tools");
+  assert.deepEqual(stocks.smithy, { iron: 0, wood: 0, tools: 0, money: 3 });
   assert.equal(work(first, "harvest").reason, "wrong_location");
   moveAgent(world, first, "field");
   moveAgent(world, second, "field");
@@ -240,14 +251,14 @@ test("settlement production balances raw materials, shared tool wear and meals",
     assert.ok(work(actor, "harvest").success);
   }
   assert.equal(toolUsesLeft["family-1"], 0);
-  assert.deepEqual(family, { tools: 0, grain: 9, food: 0 });
+  assert.deepEqual(family, { tools: 0, grain: 9, food: 0, money: 0 });
   world.tick++;
   assert.ok(work(second, "harvest").success);
   assert.equal(family.grain, 10);
   moveAgent(world, first, "home1");
   world.tick++;
   assert.ok(work(first, "cook").success);
-  assert.deepEqual(family, { tools: 0, grain: 9, food: 2 });
+  assert.deepEqual(family, { tools: 0, grain: 9, food: 2, money: 0 });
 });
 
 test("one harvest per plot survives either turn order and leaves the other plot available", () => {
@@ -341,41 +352,85 @@ test("a tool lets a family feed all three residents before the next harvest", ()
   assert.deepEqual(state.nextHarvestTick, { "family-1": 9, "family-2": 9 });
 });
 
-test("settlement exchanges commit all balances once or leave every effect unapplied", () => {
+test("stock accounting rejects overdrawn batches and actions cannot debit the treasury directly", () => {
   const { world } = createScenario({ seed: "stock", iterations: 2, agentCount: 16, locationCount: 12,
     settlement: { householdFood: [0, 0], merchantStock: { food: 1, money: 0 } } }, "settlement");
   const state = world.settlement!;
-  function purchase(family: string, extra: StockMovement[] = []): SimAction {
-    const id = "buy-" + family;
-    return {
-      id, agentId: state.households[family]!.adults[0]!, name: "Buy food", actionType: "trade", taskType: "buy",
-      targetAgentIds: [], semanticTags: [], preconditions: [], expectedLiterals: [], cost: 1, narrativeRisk: 0,
-      effects: [{ kind: "addFact", fact: { key: id, weight: 1 } }, { kind: "stockOperation", operationId: id,
-        movements: [
-          { kind: "transfer", from: family, to: "merchant", resource: "money", quantity: 2 },
-          { kind: "transfer", from: "merchant", to: family, resource: "food", quantity: 1 },
-          ...extra,
-        ] }],
-    };
-  }
   const before = structuredClone(state);
-  const duplicate = purchase("family-1", [{ kind: "transfer", from: "merchant", to: "family-2", resource: "food", quantity: 1 }]);
-  assert.equal(applyAction(duplicate, world).reason, "insufficient_stock");
+  const batch: StockOperation = { kind: "stockOperation", operationId: "overdraw", movements: [
+    { kind: "transfer", from: "family-1", to: "merchant", resource: "money", quantity: 2 },
+    { kind: "transfer", from: "merchant", to: "family-1", resource: "food", quantity: 1 },
+    { kind: "transfer", from: "merchant", to: "family-2", resource: "food", quantity: 1 },
+  ] };
+  assert.equal(prepareStock(world, "merchant", batch), "insufficient_stock");
+  const debit: StockOperation = { kind: "stockOperation", operationId: "debit", movements: [
+    { kind: "transfer", from: "treasury", to: "family-1", resource: "money", quantity: 1 },
+  ] };
+  for (const agentId of ["family-1-child", "family-1-adult-1", "merchant"]) {
+    const action: SimAction = {
+      id: "debit", agentId, name: "Debit", actionType: "trade", taskType: "transfer",
+      targetAgentIds: [], semanticTags: [], preconditions: [], expectedLiterals: [], cost: 1, narrativeRisk: 0,
+      effects: [{ kind: "addFact", fact: { key: "reward", weight: 1 } }, debit],
+    };
+    assert.deepEqual(canApplyAction(action, world), { ok: false, reason: "unauthorized_stock" });
+    assert.ok(!applyAction(action, world).success);
+  }
   assert.deepEqual(state, before);
-  const first = purchase("family-1");
-  const result = applyAction(first, world);
-  assert.ok(result.success);
-  const event = result.events.find((e) => e.type === "stock_changed")!;
-  assert.equal(event.executorId, first.agentId);
-  assert.equal(event.payload.operationId, first.id);
-  assert.equal(state.stocks["family-1"]!.food, 1);
-  assert.equal(state.stocks["family-1"]!.money, 2);
-  assert.deepEqual(state.stocks.merchant, { food: 0, money: 2 });
-  const after = structuredClone(state);
-  assert.equal(applyAction(first, world).reason, "duplicate_operation");
-  assert.equal(applyAction(purchase("family-2"), world).reason, "insufficient_stock");
-  assert.deepEqual(state, after);
-  assert.deepEqual(world.facts.filter((f) => f.key.startsWith("buy-")).map((f) => f.key), [first.id]);
+  assert.ok(!world.facts.some((f) => f.key === "reward"));
+});
+
+test("scripted supply travels from the source to the smithy before the family pays for a tool", () => {
+  const options = { householdStock: { money: 4 }, smithyStock: {}, merchantStock: {} };
+  const partial = simulateMeals("chain", 5, options).world.settlement!;
+  assert.equal(partial.stocks.miner!.iron, 1);
+  assert.equal(partial.stocks.woodcutter!.wood, 1);
+  assert.deepEqual(partial.stocks.smithy, {});
+  assert.equal(partial.stocks["family-1"]!.money, 4);
+  const { world, actionResults } = simulateMeals("chain", 13, options);
+  assert.deepEqual(world.events, simulateMeals("chain", 13, options).world.events);
+  const state = world.settlement!;
+  const orders = Object.values(state.orders);
+  const tool = orders.find((o) => o.kind === "forge" && o.status === "fulfilled")!;
+  const supplies = orders.filter((o) => o.kind === "supply" && o.status === "fulfilled");
+  assert.deepEqual(supplies.map((o) => o.resource), ["iron", "wood"]);
+  for (const order of [...supplies, tool]) {
+    const steps = actionResults.filter((r) => r.action.taskId === order.id);
+    assert.deepEqual(order.history.map((h) => h.status), ["offered", "accepted", "fulfilled"]);
+    assert.ok(order.history.every((h) => world.events.some((e) => e.id === h.eventId && e.taskId === order.id)));
+    const handover = steps.find((r) => r.action.taskType === "order_deliver")!;
+    assert.equal(handover.tick, order.history.at(-1)!.tick);
+    assert.equal(handover.action.agentId, order.executorId);
+    if (order.kind === "supply") {
+      const travel = steps.filter((r) => r.action.actionType === "move");
+      assert.deepEqual(travel.map((r) => r.action.targetLocationId), order.resource === "iron" ? ["smithy"] : ["mine", "smithy"]);
+      assert.ok(steps.some((r) => r.action.taskType === (order.resource === "iron" ? "mine_iron" : "chop_wood")));
+    }
+  }
+  assert.equal(state.stocks[tool.to]!.money, 1);
+  assert.equal(state.stocks.smithy!.money, 3);
+  assert.equal(state.toolUsesLeft[tool.to], 2);
+  assert.equal(orders.find((o) => o.kind === "forge" && o.id !== tool.id)!.status, "expired");
+  assert.equal(availableStock(world, "family-2", "money"), 4);
+  assert.ok(actionResults.every((r) => r.success && r.action.taskId && world.tasks[r.action.taskId]));
+});
+
+test("the scripted merchant buys surplus on market days and sells only the stock on hand", () => {
+  const selling = simulateMeals("market", 8, {
+    householdStock: { grain: 3, tools: 1, money: 4 }, merchantStock: { money: 8, food: 1, grain: 2 }, marketInterval: 4,
+  });
+  const sale = Object.values(selling.world.settlement!.orders).find((o) => o.kind === "sell")!;
+  assert.equal(sale.status, "fulfilled");
+  assert.ok(selling.world.events.some((e) => e.type === "market_day" && e.tick === sale.history.at(-1)!.tick));
+  assert.deepEqual(selling.world.settlement!.stocks.merchant, { money: 7, food: 1, grain: 3 });
+  assert.equal(selling.world.settlement!.stocks[sale.from]!.money, 5);
+  const buying = simulateMeals("food", 24, {
+    householdStock: { money: 2 }, merchantStock: { food: 1, money: 0 }, harvestInterval: 18,
+  });
+  const purchases = Object.values(buying.world.settlement!.orders).filter((o) => o.kind === "buy");
+  assert.equal(purchases.length, 1);
+  assert.equal(purchases[0]!.status, "fulfilled");
+  assert.deepEqual(buying.world.settlement!.stocks.merchant, { food: 0, money: 2 });
+  assert.equal(buying.world.settlement!.stocks[purchases[0]!.to]!.money, 0);
 });
 
 for (const ai of implementedPlugins) {

@@ -23,8 +23,23 @@ interface Change {
   after: number;
 }
 
+// Reservations are derived, not a second balance. A terminal transition releases them once.
+export function availableStock(world: WorldSnapshot, ownerId: string, resource: Resource, settling?: TaskId): number {
+  const state = world.settlement!;
+  let amount = state.stocks[ownerId]?.[resource] ?? 0;
+  for (const order of Object.values(state.orders)) {
+    if (order.id === settling || (order.status !== "offered" && order.status !== "accepted")) continue;
+    if (order.to === ownerId && resource === "money" && (order.status === "accepted" || order.kind !== "sell")) {
+      amount -= order.payment;
+    }
+    if (order.status === "accepted" && order.from === ownerId && resource === order.resource) amount -= order.quantity;
+  }
+  return Math.max(0, amount);
+}
+
 // Credits cannot fund a withdrawal in the same operation.
-export function prepareStock(world: WorldSnapshot, actor: AgentId, operation: StockOperation): Change[] | string {
+export function prepareStock(world: WorldSnapshot, actor: AgentId, operation: StockOperation,
+                             settling?: TaskId): Change[] | string {
   const state = world.settlement;
   if (!state || !Object.hasOwn(world.agents, actor)) return "unknown_executor";
   if (!operation.operationId || !operation.movements.length) return "empty_operation";
@@ -54,6 +69,7 @@ export function prepareStock(world: WorldSnapshot, actor: AgentId, operation: St
   }
   for (const change of changes) {
     if (change.spent > change.before) return "insufficient_stock";
+    if (change.spent > availableStock(world, change.ownerId, change.resource, settling)) return "reserved_stock";
     change.after = change.before - change.spent + change.received;
     if (!Number.isSafeInteger(change.after)) return "stock_overflow";
   }
@@ -61,8 +77,8 @@ export function prepareStock(world: WorldSnapshot, actor: AgentId, operation: St
 }
 
 export function applyStock(world: WorldState, actor: AgentId, operation: StockOperation,
-                           actionId?: string, taskId?: TaskId) {
-  const changes = prepareStock(world, actor, operation);
+                           actionId?: string, taskId?: TaskId, settling?: TaskId) {
+  const changes = prepareStock(world, actor, operation, settling);
   if (typeof changes === "string") return null;
   const state = world.settlement!;
   for (const { ownerId, resource, after } of changes) state.stocks[ownerId]![resource] = after;

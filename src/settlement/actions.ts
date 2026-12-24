@@ -1,6 +1,43 @@
-import type { AgentId, SimAction, SimTask, WorldSnapshot } from "../types.js";
+import type { AgentId, LocationId, SimAction, SimTask, TaskId, WorldSnapshot } from "../types.js";
 import { canApplyAction, isMeal, shortestPath, taskIsActive } from "../world.js";
 import { productionAction } from "./production.js";
+import { orderId, type OrderEffect, type OrderRequest } from "./orders.js";
+import { availableStock } from "./stock.js";
+
+export function offerAction(world: WorldSnapshot, issuerId: AgentId, request: OrderRequest): SimAction {
+  const id = orderId(world, issuerId, request);
+  return {
+    id: `${id}-offer`, agentId: issuerId, taskId: id, name: `Предложить: ${request.resource}`,
+    actionType: "social", taskType: "order_offer", targetAgentIds: [request.executorId],
+    semanticTags: ["order", request.resource], cost: 1, narrativeRisk: 0, expectedLiterals: [], preconditions: [],
+    effects: [{ kind: "order", step: "offer", request: structuredClone(request) }],
+  };
+}
+
+export function orderAction(world: WorldSnapshot, agentId: AgentId, id: TaskId,
+                            step: Exclude<OrderEffect["step"], "offer">): SimAction {
+  const order = world.settlement!.orders[id]!;
+  const name = { accept: "Принять", refuse: "Отказаться", deliver: "Передать" }[step];
+  return {
+    id: `${id}-${step}-${world.tick}`, agentId, taskId: id, name: `${name}: ${order.resource}`,
+    actionType: step === "deliver" ? "trade" : "social", taskType: `order_${step}`,
+    targetAgentIds: [order.issuerId], targetLocationId: order.locationId,
+    semanticTags: ["order", order.resource], cost: 1, narrativeRisk: 0, expectedLiterals: [], preconditions: [],
+    effects: [{ kind: "order", step, orderId: id }],
+  };
+}
+
+export function moveStep(world: WorldSnapshot, agentId: AgentId, taskId: TaskId, destination: LocationId): SimAction | undefined {
+  const from = world.agents[agentId]!.locationId;
+  const to = shortestPath(world, from, destination)[1];
+  if (!to) return;
+  return {
+    id: `move-${agentId}-${world.tick}`, agentId, taskId, name: `Перейти: ${from} → ${to}`,
+    actionType: "move", taskType: "move", targetLocationId: to, targetAgentIds: [],
+    cost: 1, narrativeRisk: 0, expectedLiterals: [], semanticTags: ["movement"],
+    preconditions: [{ kind: "agentAt", locationId: from }], effects: [{ kind: "moveAgent", to }],
+  };
+}
 
 // Re-evaluate the shared pantry on every turn: the other parent may have acted first.
 export function scriptedMealAction(world: WorldSnapshot, agentId: AgentId, task: SimTask): SimAction | undefined {
@@ -8,17 +45,14 @@ export function scriptedMealAction(world: WorldSnapshot, agentId: AgentId, task:
   if (!state || !isMeal(task) || !taskIsActive(task, world, agentId)) return;
   const family = task.ownerId!;
   const { home, adults } = state.households[family]!;
-  const { food = 0, grain = 0 } = state.stocks[family]!;
+  const food = availableStock(world, family, "food"), grain = availableStock(world, family, "grain");
   const from = world.agents[agentId]!.locationId;
   const ready = state.nextHarvestTick[family]!;
-  const base = {
-    agentId, taskId: task.id, cost: 1, narrativeRisk: 0, expectedLiterals: [],
-    preconditions: [{ kind: "agentAt" as const, locationId: from }],
-  };
-  let action: SimAction;
+  let action: SimAction | undefined;
   if (from === home && food) {
     action = {
-      ...base, id: `meal-${agentId}-${world.tick}`, name: task.name,
+      agentId, taskId: task.id, id: `meal-${agentId}-${world.tick}`, name: task.name,
+      cost: 1, narrativeRisk: 0, expectedLiterals: [], preconditions: [{ kind: "agentAt", locationId: from }],
       actionType: "complete", taskType: task.taskType, targetLocationId: home,
       targetAgentIds: task.targetEntityIds.filter((id) => id !== agentId),
       semanticTags: task.semanticTags, effects: structuredClone(task.effects),
@@ -31,13 +65,7 @@ export function scriptedMealAction(world: WorldSnapshot, agentId: AgentId, task:
     if (from === home && (world.tick + 1 < ready || adults.some((id) => world.agents[id]!.locationId === "field"))) {
       return;
     }
-    const to = shortestPath(world, from, from === home ? "field" : home)[1];
-    if (!to) return;
-    action = {
-      ...base, id: `move-${agentId}-${world.tick}`, name: `Перейти: ${from} → ${to}`,
-      actionType: "move", taskType: "move", targetLocationId: to, targetAgentIds: [],
-      semanticTags: ["movement"], effects: [{ kind: "moveAgent", to }],
-    };
+    action = moveStep(world, agentId, task.id, from === home ? "field" : home);
   }
-  if (canApplyAction(action, world).ok) return action;
+  if (action && canApplyAction(action, world).ok) return action;
 }

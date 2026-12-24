@@ -1,4 +1,4 @@
-import { applyStock, prepareStock } from "./stock.js";
+import { applyStock, availableStock, prepareStock } from "./stock.js";
 import type { AgentId, SimAction, StockMovement, StockOperation, TaskId, WorldSnapshot, WorldState } from "../types.js";
 
 const recipes = {
@@ -45,7 +45,7 @@ function batch(world: WorldSnapshot, actor: AgentId, recipe: Recipe) {
       if (!Number.isSafeInteger(nextHarvestTick)) return "harvest_tick_overflow";
       // Only unused tools are in tradable stock. The active tool belongs to the whole family.
       let remaining = state.toolUsesLeft[owner] ?? 0;
-      if (!remaining && (state.stocks[owner]?.tools ?? 0) > 0) {
+      if (!remaining && availableStock(world, owner, "tools") > 0) {
         movements.push({ kind: "consume", from: owner, resource: "tools", quantity: 1 });
         remaining = state.farming.toolDurability;
       }
