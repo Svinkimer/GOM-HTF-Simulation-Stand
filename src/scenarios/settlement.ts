@@ -1,10 +1,11 @@
 import { makeEvent } from "../events.js";
 import { Rng } from "../random.js";
 import type { ScenarioBuildOptions, ScenarioBuildResult } from "../scenario.js";
+import { advanceCivic, type CivicCase } from "../settlement/civic.js";
 import { validateStocks } from "../settlement/stock.js";
 import type { SettlementOrder } from "../settlement/orders.js";
-import { addTask } from "../world.js";
-import type { AgentId, LocationId, SkillTag, Stock, WorldState } from "../types.js";
+import { addTask } from "../tasks.js";
+import type { AgentId, LocationId, SkillTag, Stock, WorldEvent, WorldState } from "../types.js";
 
 export interface SettlementConfig {
   toolDurability: number;
@@ -24,10 +25,18 @@ export interface SettlementConfig {
   merchantStock: Stock;
   warehouseStock: Stock;
   treasury: number;
+  threatTicks: number[];
+  illnesses: { tick: number; agentId: AgentId }[];
+  medicineRestocks: { tick: number; quantity: number }[];
+  illnessTicks: number;
+  serviceTicks: number;
 }
 
 export interface SettlementState {
   orders: Record<string, SettlementOrder>;
+  civic: Record<string, CivicCase>;
+  illnessTicks: number;
+  serviceTicks: number;
   marketDayTick?: number;
   nextMarketTick?: number;
   farming: Pick<SettlementConfig, "toolDurability" | "harvestInterval" | "harvestYield" | "manualYield">;
@@ -39,11 +48,10 @@ export interface SettlementState {
   appliedOperations: string[];
 }
 
-export interface SettlementEvent {
-  tick: number;
-  type: "market_day";
-  locationId: LocationId;
-}
+export type SettlementEvent =
+  | { tick: number; type: "market_day" | "threat"; locationId: LocationId }
+  | { tick: number; type: "illness"; agentId: AgentId }
+  | { tick: number; type: "medicine_restock"; quantity: number };
 
 const defaults: SettlementConfig = {
   toolDurability: 3, harvestInterval: 8, harvestYield: 3, manualYield: 1,
@@ -52,6 +60,10 @@ const defaults: SettlementConfig = {
   householdTools: {},
   smithyStock: { iron: 1, wood: 2 }, merchantStock: { food: 3, grain: 2, money: 8 },
   warehouseStock: { weapons: 1, medicine: 2, wood: 3 }, treasury: 10,
+  threatTicks: [14, 34], illnessTicks: 10, serviceTicks: 3,
+  illnesses: [{ tick: 20, agentId: "family-1-adult-1" }, { tick: 21, agentId: "family-2-adult-1" },
+    { tick: 36, agentId: "family-1-adult-2" }],
+  medicineRestocks: [{ tick: 30, quantity: 1 }],
 };
 
 const places = {
@@ -69,7 +81,6 @@ const roads: [Place, Place][] = [
 
 function advanceHunger(world: WorldState, settings: SettlementConfig): void {
   const state = world.settlement!;
-  if (state.lastHungerTick === world.tick) return;
   const initial = state.lastHungerTick === undefined;
   state.lastHungerTick = world.tick;
   const { hungerPerTick, hungerThreshold, mealRelief } = settings;
@@ -105,6 +116,8 @@ export function createSettlement(options: ScenarioBuildOptions, world: WorldStat
                                  connectRelations: (world: WorldState, rng: Rng) => void): ScenarioBuildResult {
   const { seed, iterations } = options;
   const settings = structuredClone({ ...defaults, ...options.settlement });
+  // Separate streams keep the reserve independent of the population, calendar and AI.
+  if (!options.settlement?.warehouseStock) settings.warehouseStock.weapons = new Rng(seed + ":reserve").int(0, 1);
   const { marketInterval, householdFood, householdStock, smithyStock, merchantStock, warehouseStock, treasury } = settings;
   const [minFood, maxFood] = householdFood;
   const { toolDurability, harvestInterval, harvestYield, manualYield } = settings;
@@ -117,16 +130,24 @@ export function createSettlement(options: ScenarioBuildOptions, world: WorldStat
       || settings.mealDeadlineTicks < 0) throw new Error("Invalid hunger configuration");
   if (!Number.isSafeInteger(marketInterval) || marketInterval < 1 || minFood > maxFood ||
       [minFood, maxFood].some((n) => !Number.isSafeInteger(n) || n < 0)) throw new Error("Invalid settlement configuration");
+  const { illnessTicks, serviceTicks, threatTicks, illnesses, medicineRestocks } = settings;
+  const ticks = [...threatTicks, ...illnesses.map((e) => e.tick), ...medicineRestocks.map((e) => e.tick)];
+  if ([illnessTicks, serviceTicks, ...medicineRestocks.map((e) => e.quantity)].some((n) => !Number.isSafeInteger(n) || n < 1)
+      || ticks.some((tick) => !Number.isSafeInteger(tick) || tick < 0)
+      || new Set(threatTicks).size !== threatTicks.length || new Set(medicineRestocks.map((e) => e.tick)).size !== medicineRestocks.length
+      || new Set(illnesses.map((e) => `${e.agentId}:${e.tick}`)).size !== illnesses.length) {
+    throw new Error("Invalid civic calendar");
+  }
 
   world.rules = "settlement";
   const settlement: SettlementState = {
-    orders: {},
+    orders: {}, civic: {}, illnessTicks, serviceTicks,
     farming: { toolDurability, harvestInterval, harvestYield, manualYield },
     nextHarvestTick: {}, toolUsesLeft: {},
     households: {},
     appliedOperations: [],
     stocks: { woodcutter: {}, miner: {}, smithy: { ...smithyStock }, merchant: { ...merchantStock }, warehouse: { ...warehouseStock },
-      treasury: { money: treasury } },
+      treasury: { money: treasury }, soldier: {}, outpost: {}, healer: {} },
   };
   world.settlement = settlement;
   for (const [id, name] of Object.entries(places)) {
@@ -175,6 +196,12 @@ export function createSettlement(options: ScenarioBuildOptions, world: WorldStat
     if (!Object.hasOwn(settlement.households, id)) throw new Error(`Unknown household: ${id}`);
     settlement.stocks[id]!.tools = tools;
   }
+  for (const household of Object.values(settlement.households)) {
+    for (const id of household.adults) settlement.stocks[id] = {};
+  }
+  if (illnesses.some((e) => !Object.values(settlement.households).some((h) => h.adults.includes(e.agentId)))) {
+    throw new Error("Invalid patient");
+  }
   validateStocks(settlement.stocks);
   resident("smith", "Кузнец", "smithy", ["smith"], ["craft"]);
   resident("merchant", "Торговец", "market", ["merchant"], ["trade"]);
@@ -194,22 +221,33 @@ export function createSettlement(options: ScenarioBuildOptions, world: WorldStat
   for (let tick = calendar.int(0, marketInterval - 1); tick < iterations; tick += marketInterval) {
     schedule.push({ tick, type: "market_day", locationId: "market" });
   }
-  const byTick = new Map(schedule.map((event) => [event.tick, event]));
+  for (const tick of threatTicks) if (tick < iterations) schedule.push({ tick, type: "threat", locationId: "outpost" });
+  for (const entry of illnesses) if (entry.tick < iterations) schedule.push({ ...entry, type: "illness" });
+  for (const entry of medicineRestocks) if (entry.tick < iterations) schedule.push({ ...entry, type: "medicine_restock" });
+  schedule.sort((a, b) => a.tick - b.tick);
+  const byTick = new Map<number, SettlementEvent[]>();
+  for (const event of schedule) {
+    if (!byTick.has(event.tick)) byTick.set(event.tick, []);
+    byTick.get(event.tick)!.push(event);
+  }
   return {
     config: { id: "settlement", seed, iterations, settlement: settings, agentCount: turnOrder.length,
       locationCount: Object.keys(places).length, domainTaskTypes: ["eat", "feed_dependent", "buy", "sell",
-        "neighbor", "supply", "forge"], noveltyDenominator: 10 },
+        "neighbor", "supply", "forge", "defense", "tax", "transport", "illness"], noveltyDenominator: 10 },
     world,
     initialConditions: structuredClone({ world, turnOrder, schedule }),
     onTick(state) {
+      if (state.settlement!.lastHungerTick === state.tick) return [];
       advanceHunger(state, settings);
-      const event = byTick.get(state.tick);
-      if (event) {
+      const events: WorldEvent[] = [];
+      const scheduled = byTick.get(state.tick) ?? [];
+      for (const event of scheduled) {
+        if (event.type !== "market_day") continue;
         state.settlement!.marketDayTick = state.tick;
         state.settlement!.nextMarketTick = state.tick + marketInterval;
+        events.push(makeEvent(state, event.type, "Торговый день", undefined, undefined, undefined, { locationId: event.locationId }));
       }
-      return event ? [makeEvent(state, event.type, "Торговый день", undefined, undefined, undefined,
-        { locationId: event.locationId })] : [];
+      return [...events, ...advanceCivic(state, scheduled)];
     },
   };
 }

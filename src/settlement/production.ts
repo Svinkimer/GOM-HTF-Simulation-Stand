@@ -25,6 +25,7 @@ function batch(world: WorldSnapshot, actor: AgentId, recipe: Recipe) {
   const state = world.settlement;
   const agent = world.agents[actor];
   if (!state || !agent || !Object.hasOwn(recipes, recipe)) return "unknown_recipe";
+  if (agent.occupation) return "occupied";
   const rule = recipes[recipe];
   if (!agent.roles.some((role) => role.id === rule.role)) return "wrong_role";
   const movements: StockMovement[] = [];

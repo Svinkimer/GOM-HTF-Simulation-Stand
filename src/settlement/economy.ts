@@ -1,6 +1,7 @@
 import type { AgentId, SimAction, WorldSnapshot } from "../types.js";
 import { canApplyAction, isMeal } from "../world.js";
 import { moveStep, offerAction, orderAction, scriptedMealAction } from "./actions.js";
+import { scriptedCivicAction } from "./civic-policy.js";
 import { familyOf, type OrderRequest, type SettlementOrder } from "./orders.js";
 import { productionAction } from "./production.js";
 import { availableStock } from "./stock.js";
@@ -91,6 +92,8 @@ function householdRequest(world: WorldSnapshot, actor: AgentId, family: string, 
 export function scriptedSettlementAction(world: WorldSnapshot, actor: AgentId): SimAction | undefined {
   const state = world.settlement!;
   const agent = world.agents[actor]!;
+  const civic = scriptedCivicAction(world, actor);
+  if (civic || agent.occupation) return civic;
   const orders = agent.activeTasks.map((id) => state.orders[id]).filter((o) => o && o.deadlineTick >= world.tick)
     .sort((a, b) => a.deadlineTick - b.deadlineTick);
   const step = executorStep(world, actor, orders.filter((o) => o.executorId === actor));

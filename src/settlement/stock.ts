@@ -29,10 +29,19 @@ export function availableStock(world: WorldSnapshot, ownerId: string, resource: 
   let amount = state.stocks[ownerId]?.[resource] ?? 0;
   for (const order of Object.values(state.orders)) {
     if (order.id === settling || (order.status !== "offered" && order.status !== "accepted")) continue;
-    if (order.to === ownerId && resource === "money" && (order.status === "accepted" || order.kind !== "sell")) {
+    if (order.payer === ownerId && resource === "money" && (order.status === "accepted" || order.kind !== "sell")) {
       amount -= order.payment;
     }
     if (order.status === "accepted" && order.from === ownerId && resource === order.resource) amount -= order.quantity;
+  }
+  if (ownerId === "warehouse") {
+    for (const entry of Object.values(state.civic)) {
+      if (entry.id === settling || world.tasks[entry.id]?.status !== "open") continue;
+      if (resource === "weapons" && entry.kind === "defense" && entry.phase === "authorized") amount--;
+      if (resource === "wood" && entry.kind === "transport" && entry.phase === "collect") amount--;
+      if (resource === "medicine" && entry.kind === "illness" && entry.phase === "accepted" &&
+          !state.stocks.healer!.medicine) amount--;
+    }
   }
   return Math.max(0, amount);
 }

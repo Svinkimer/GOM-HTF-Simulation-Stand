@@ -3,6 +3,16 @@ import { canApplyAction, isMeal, shortestPath, taskIsActive } from "../world.js"
 import { productionAction } from "./production.js";
 import { orderId, type OrderEffect, type OrderRequest } from "./orders.js";
 import { availableStock } from "./stock.js";
+import { civicSteps, type CivicStep } from "./civic.js";
+
+export function civicAction(world: WorldSnapshot, agentId: AgentId, taskId: TaskId, step: CivicStep, targetId?: string): SimAction {
+  return {
+    id: `${taskId}-${step}-${agentId}-${world.tick}`, agentId, taskId, name: civicSteps[step],
+    actionType: "work", taskType: step, targetAgentIds: targetId && world.agents[targetId] ? [targetId] : [],
+    semanticTags: ["civic"], cost: 1, narrativeRisk: 0, expectedLiterals: [], preconditions: [],
+    effects: [{ kind: "civic", step, targetId }],
+  };
+}
 
 export function offerAction(world: WorldSnapshot, issuerId: AgentId, request: OrderRequest): SimAction {
   const id = orderId(world, issuerId, request);
@@ -21,7 +31,7 @@ export function orderAction(world: WorldSnapshot, agentId: AgentId, id: TaskId,
   return {
     id: `${id}-${step}-${world.tick}`, agentId, taskId: id, name: `${name}: ${order.resource}`,
     actionType: step === "deliver" ? "trade" : "social", taskType: `order_${step}`,
-    targetAgentIds: [order.issuerId], targetLocationId: order.locationId,
+    targetAgentIds: [step === "deliver" ? order.recipientId : order.issuerId], targetLocationId: order.locationId,
     semanticTags: ["order", order.resource], cost: 1, narrativeRisk: 0, expectedLiterals: [], preconditions: [],
     effects: [{ kind: "order", step, orderId: id }],
   };

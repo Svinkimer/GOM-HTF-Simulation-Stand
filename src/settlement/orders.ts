@@ -3,12 +3,15 @@ import type { AgentId, LocationId, Resource, SimTask, StockMovement, StockOperat
   WorldSnapshot, WorldState } from "../types.js";
 import { applyStock, availableStock, prepareStock } from "./stock.js";
 
+export const weaponPrice = 4;
+
 export interface OrderRequest {
   kind: "buy" | "sell" | "neighbor" | "supply" | "forge";
   executorId: AgentId;
   resource: Resource;
   quantity: number;
   deadlineTick: number;
+  defenseId?: TaskId;
 }
 
 export type OrderEffect =
@@ -22,6 +25,8 @@ export interface SettlementOrder extends OrderRequest {
   issuerId: AgentId;
   from: string;
   to: string;
+  payer: string;
+  recipientId: AgentId;
   payment: number;
   locationId: LocationId;
   status: Status;
@@ -50,6 +55,7 @@ function terms(world: WorldSnapshot, issuerId: AgentId, request: OrderRequest) {
   const role = (actor: AgentId, name: string) => world.agents[actor]!.roles.some((r) => r.id === name);
   const food = resource === "grain" || resource === "food";
   let from: string, to: string, locationId: LocationId, payment = 0;
+  if (request.defenseId && issuerId !== "ruler") return "wrong_participant";
   if (family && (kind === "buy" || kind === "sell") && food && executorId === "merchant" && role(executorId, "merchant")) {
     [from, to] = kind === "buy" ? ["merchant", family] : [family, "merchant"];
     locationId = "market";
@@ -60,12 +66,18 @@ function terms(world: WorldSnapshot, issuerId: AgentId, request: OrderRequest) {
     from = neighbor;
     to = family;
     locationId = state.households[family]!.home;
+  } else if (kind === "forge" && issuerId === "ruler" && role(issuerId, "ruler") && executorId === "smith"
+      && role(executorId, "smith") && resource === "weapons" && quantity === 1 && request.defenseId) {
+    from = "smithy";
+    to = "soldier";
+    locationId = "smithy";
+    payment = weaponPrice;
   } else if (family && kind === "forge" && executorId === "smith" && role(executorId, "smith")
       && (resource === "tools" || resource === "weapons") && quantity === 1) {
     from = "smithy";
     to = family;
     locationId = "smithy";
-    payment = resource === "tools" ? 3 : 4;
+    payment = resource === "tools" ? 3 : weaponPrice;
   } else if (kind === "supply" && issuerId === "smith" && role(issuerId, "smith") && quantity === 1 &&
       ((resource === "wood" && executorId === "woodcutter" && role(executorId, "woodcutter")) ||
        (resource === "iron" && executorId === "miner" && role(executorId, "miner")))) {
@@ -74,20 +86,23 @@ function terms(world: WorldSnapshot, issuerId: AgentId, request: OrderRequest) {
     locationId = "smithy";
   } else return "wrong_participant";
   if (!Number.isSafeInteger(payment)) return "invalid_order";
-  return { kind, issuerId, executorId, resource, quantity, deadlineTick, from, to, locationId, payment };
+  const payer = request.defenseId ? "treasury" : to;
+  const recipientId = request.defenseId ? "soldier" : issuerId;
+  return { kind, issuerId, executorId, resource, quantity, deadlineTick, from, to, locationId, payment, payer,
+    recipientId, defenseId: request.defenseId };
 }
 
 function conditions(world: WorldSnapshot, order: SettlementOrder): string {
   const { from, to, resource } = order;
   // A rival's refusal can make the same physical stock available again.
   return JSON.stringify([availableStock(world, from, resource), availableStock(world, to, resource),
-    availableStock(world, to, "money")]);
+    availableStock(world, order.payer, "money")]);
 }
 
 function exchange(order: SettlementOrder): StockOperation {
   const { from, to, resource, quantity, payment } = order;
   const movements: StockMovement[] = [{ kind: "transfer", from, to, resource, quantity }];
-  if (payment) movements.push({ kind: "transfer", from: to, to: from, resource: "money", quantity: payment });
+  if (payment) movements.push({ kind: "transfer", from: order.payer, to: from, resource: "money", quantity: payment });
   return { kind: "stockOperation", operationId: order.id, movements };
 }
 
@@ -103,7 +118,12 @@ function resolve(world: WorldSnapshot, actor: AgentId, effect: OrderEffect, task
     const { from, to, resource, payment, quantity, locationId, kind } = data;
     const home = state.households[familyOf(world, actor) ?? ""]?.home;
     const place = world.agents[actor]!.locationId;
-    if (place !== locationId && place !== home) return "wrong_location";
+    if (data.defenseId) {
+      const defense = state.civic[data.defenseId];
+      if (defense?.kind !== "defense" || defense.phase !== "reported" || world.tasks[defense.id]?.status !== "open"
+          || data.deadlineTick > world.tasks[defense.id]!.deadlineTick!) return "no_authorization";
+      if (place !== "townHall") return "wrong_location";
+    } else if (place !== locationId && place !== home) return "wrong_location";
     for (const prior of Object.values(state.orders).reverse()) {
       if (prior.from !== from || prior.to !== to || prior.resource !== resource) continue;
       if (prior.status === "offered" || prior.status === "accepted") return "duplicate_order";
@@ -112,7 +132,7 @@ function resolve(world: WorldSnapshot, actor: AgentId, effect: OrderEffect, task
         break;
       }
     }
-    if (kind !== "sell" && availableStock(world, to, "money") < payment) return "insufficient_payment";
+    if (kind !== "sell" && availableStock(world, data.payer, "money") < payment) return "insufficient_payment";
     if (kind === "sell" && availableStock(world, from, resource) < quantity) return "insufficient_stock";
     return { ...data, id, status: "offered", history: [] };
   }
@@ -123,7 +143,7 @@ function resolve(world: WorldSnapshot, actor: AgentId, effect: OrderEffect, task
   const { status, from, to, resource, quantity, payment, kind, locationId } = order;
   if (effect.step === "refuse" && (status === "offered" || status === "accepted")) return order;
   if (effect.step === "accept" && status === "offered") {
-    if (availableStock(world, to, "money", order.id) < payment) return "insufficient_payment";
+    if (availableStock(world, order.payer, "money", order.id) < payment) return "insufficient_payment";
     // A supplier or smith may promise output that still has to be produced.
     if (availableStock(world, from, resource, order.id) < quantity) {
       if (kind !== "forge" && kind !== "supply") return "insufficient_stock";
@@ -134,7 +154,7 @@ function resolve(world: WorldSnapshot, actor: AgentId, effect: OrderEffect, task
     return order;
   }
   if (effect.step !== "deliver" || status !== "accepted") return "invalid_transition";
-  if (world.agents[actor]!.locationId !== locationId || world.agents[order.issuerId]!.locationId !== locationId) {
+  if (world.agents[actor]!.locationId !== locationId || world.agents[order.recipientId]!.locationId !== locationId) {
     return "wrong_location";
   }
   if (kind === "sell" && state.marketDayTick !== world.tick) return "not_market_day";
@@ -148,10 +168,11 @@ export function orderError(world: WorldSnapshot, actor: AgentId, effect: OrderEf
 }
 
 export function orderTask(order: SettlementOrder): SimTask {
+  const participants = [...new Set([order.executorId, order.issuerId, order.recipientId])];
   return {
     id: order.id, kind: "task", taskKind: "assignment", taskType: order.kind, name: order.id,
-    tags: [], pluginData: {}, issuerId: order.issuerId, ownerId: order.to, assignedAgentIds: [order.executorId, order.issuerId],
-    targetLocationId: order.locationId, targetEntityIds: [order.issuerId, order.executorId],
+    tags: [], pluginData: {}, issuerId: order.issuerId, ownerId: order.to, assignedAgentIds: participants,
+    targetLocationId: order.locationId, targetEntityIds: participants.slice(),
     deadlineTick: order.deadlineTick, priority: 6, status: "open", dependencies: [], preconditions: [],
     goal: { kind: "taskStatus", taskId: order.id, status: "completed" },
     effects: [{ kind: "order", step: "deliver", orderId: order.id }], semanticTags: ["order", order.resource],
@@ -160,11 +181,18 @@ export function orderTask(order: SettlementOrder): SimTask {
 
 function record(world: WorldState, order: SettlementOrder, status: Status, event: WorldEvent): WorldEvent {
   order.status = status;
+  const defense = order.defenseId && world.settlement!.civic[order.defenseId];
+  if (defense && defense.kind === "defense") {
+    defense.orderId = order.id;
+    if (status === "offered") defense.phase = "commissioned";
+    if (status === "fulfilled") defense.phase = "equipped";
+    if (status === "refused" || status === "expired") defense.phase = "reported";
+  }
   order.history.push({ status, tick: world.tick, eventId: event.id });
   if (status === "refused" || status === "expired") order.closedConditions = conditions(world, order);
   const { id, kind, issuerId, executorId, resource, quantity, payment, locationId, deadlineTick, from, to } = order;
   Object.assign(event.payload, { orderId: id, status, kind, issuerId, executorId, resource, quantity,
-    payment, locationId, deadlineTick, from, to });
+    payment, locationId, deadlineTick, from, to, payer: order.payer, recipientId: order.recipientId, defenseId: order.defenseId });
   return event;
 }
 

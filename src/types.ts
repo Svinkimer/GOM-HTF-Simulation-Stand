@@ -54,6 +54,7 @@ export interface BeliefState {
 
 export interface Agent extends WorldEntity {
   readonly kind: "agent";
+  occupation?: { kind: "illness" | "visit" | "service" | "courier"; taskId: TaskId; untilTick?: number };
   locationId: LocationId;
   stats: AgentStats;
   needs: Record<NeedKey, number>;
@@ -180,6 +181,7 @@ export interface StockOperation {
 export type WorldEffect =
   | { kind: "production"; recipe: import("./settlement/production.js").Recipe }
   | import("./settlement/orders.js").OrderEffect
+  | import("./settlement/civic.js").CivicEffect
   | StockOperation
   | { kind: "moveAgent"; agentId?: AgentId; to: LocationId }
   | { kind: "transferItemToAgent"; agentId?: AgentId; itemId: ItemId }

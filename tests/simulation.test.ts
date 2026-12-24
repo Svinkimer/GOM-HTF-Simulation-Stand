@@ -3,7 +3,7 @@ import test from "node:test";
 import { parseArgs, parseCliArgs } from "../src/cli.js";
 import { createAiPlugin, listAiPlugins, normalizePluginId } from "../src/plugins.js";
 import { createScenario } from "../src/scenario.js";
-import { moveStep, offerAction, orderAction } from "../src/settlement/actions.js";
+import { civicAction, moveStep, offerAction, orderAction } from "../src/settlement/actions.js";
 import { productionAction, type Recipe } from "../src/settlement/production.js";
 import { availableStock, prepareStock } from "../src/settlement/stock.js";
 import { advanceWorldTick, applyAction, canApplyAction, finishWorldTick, moveAgent, taskIsActive, taskIsAvailable } from "../src/world.js";
@@ -431,6 +431,198 @@ test("the scripted merchant buys surplus on market days and sells only the stock
   assert.equal(purchases[0]!.status, "fulfilled");
   assert.deepEqual(buying.world.settlement!.stocks.merchant, { food: 0, money: 2 });
   assert.equal(buying.world.settlement!.stocks[purchases[0]!.to]!.money, 0);
+});
+
+const civicBase = {
+  threatTicks: [0], illnesses: [], medicineRestocks: [], householdFood: [0, 0] as [number, number],
+  householdStock: {}, merchantStock: {}, warehouseStock: { weapons: 1 },
+};
+
+test("paired settlement worlds preserve the reserve, calendar and turn order across all planners", () => {
+  const reserves = new Set<number>();
+  for (const seed of ["village", "chain"]) {
+    const options = { scenario: "settlement", iterations: 40, agents: 16, locations: 12, seed };
+    const first = runSimulation({ ...options, ai: "scripted" }).initialConditions!;
+    reserves.add(first.world.settlement!.stocks.warehouse!.weapons!);
+    for (const ai of implementedPlugins) {
+      assert.deepEqual(runSimulation({ ...options, ai }).initialConditions, first);
+    }
+    const scheduled = first.schedule.map((e) => "type" in e ? e.type : undefined);
+    for (const type of ["threat", "illness", "medicine_restock"] as const) assert.ok(scheduled.includes(type));
+  }
+  assert.deepEqual(reserves, new Set([0, 1]));
+});
+
+test("the last iron goes to a family tool, delaying the city's weapon until the miner delivers", () => {
+  function run(iron: number) {
+    return simulateMeals("chain", 20, {
+      ...civicBase, warehouseStock: { weapons: 0 }, householdStock: { money: 4 },
+      householdTools: { "family-1": 0, "family-2": 1 }, smithyStock: { iron, wood: 2 },
+    });
+  }
+  const scarce = run(1), ample = run(2);
+  for (const result of [scarce, ample]) {
+    const orders = Object.values(result.world.settlement!.orders);
+    const tool = orders.find((o) => o.resource === "tools")!;
+    const weapon = orders.find((o) => o.resource === "weapons")!;
+    assert.equal(tool.status, "fulfilled");
+    assert.equal(weapon.status, "fulfilled");
+    assert.equal(weapon.payer, "treasury");
+    assert.equal(weapon.recipientId, "soldier");
+    assert.ok(tool.history.at(-1)!.tick < weapon.history.at(-1)!.tick);
+    assert.equal(result.world.settlement!.stocks.outpost!.weapons, 1);
+  }
+  const forgeTick = (r: typeof scarce) => r.actionResults.find((a) => a.action.taskType === "forge_weapon")!.tick;
+  assert.ok(forgeTick(scarce) > forgeTick(ample));
+  assert.ok(!ample.actionResults.some((a) => a.action.taskType === "mine_iron"));
+  const mining = scarce.actionResults.filter((r) => r.action.agentId === "miner");
+  assert.deepEqual(mining.map((r) => r.action.taskType), ["order_accept", "mine_iron", "move", "order_deliver"]);
+  assert.equal(mining[2]!.action.targetLocationId, "smithy");
+  assert.ok(mining[3]!.tick <= forgeTick(scarce));
+  assert.ok(mining[3]!.tick > mining[1]!.tick);
+});
+
+test("a tax payment changes who can buy the last portion, while adequate funds avoid the levy", () => {
+  const run = (treasury: number) => simulateMeals("chain", 22, {
+    ...civicBase, treasury, householdStock: { money: 2 }, merchantStock: { food: 1, money: 0 }, harvestInterval: 18,
+  });
+  const taxed = run(0), funded = run(2);
+  const buyer = (r: typeof taxed) => Object.values(r.world.settlement!.orders).find((o) => o.kind === "buy")!.to;
+  assert.equal(buyer(taxed), "family-2");
+  assert.equal(buyer(funded), "family-1");
+  const actions = taxed.actionResults.filter((r) => ["levy", "demand", "pay_tax", "authorize", "equip", "serve", "pay_soldier"]
+    .includes(r.action.taskType));
+  assert.deepEqual(actions.map((a) => a.action.taskType),
+    ["levy", "demand", "pay_tax", "authorize", "equip", "serve", "pay_soldier"]);
+  assert.ok(!funded.actionResults.some((a) => a.action.taskType === "levy"));
+  assert.equal(taxed.world.settlement!.stocks.treasury!.money, 0);
+  assert.equal(taxed.world.settlement!.stocks.soldier!.money, 2);
+  assert.equal(taxed.world.settlement!.stocks.warehouse!.weapons, 0);
+  assert.equal(taxed.world.settlement!.stocks.outpost!.weapons, 1);
+  const service = actions.find((a) => a.action.taskType === "serve")!;
+  const end = taxed.world.events.find((e) => e.type === "service_ended")!;
+  assert.equal(end.tick - service.tick, taxed.config.settlement!.serviceTicks);
+  assert.ok(!taxed.actionResults.some((a) => a.action.agentId === "soldier" && a.tick > service.tick && a.tick < end.tick));
+});
+
+test("a worker supplying the outpost cannot also cook, and resumes work on return", () => {
+  const run = (wood: number) => simulateMeals("chain", 18, { ...civicBase, warehouseStock: { weapons: 1, wood } });
+  const busy = run(1), free = run(0);
+  const id = "transport-defense-0", trip = busy.world.settlement!.civic[id]!;
+  assert.ok(trip.kind === "transport");
+  assert.equal(trip.phase, "paid");
+  const worker = trip.worker;
+  const steps = busy.actionResults.filter((r) => r.action.taskId === id);
+  const returned = steps.find((r) => r.action.taskType === "return_home")!;
+  const dispatched = busy.actionResults.find((r) => r.action.taskType === "call_worker")!;
+  const work = busy.actionResults.filter((r) => r.action.agentId === worker && r.action.taskId !== id);
+  assert.ok(work.every((r) => r.tick < dispatched.tick || r.tick > returned.tick));
+  assert.ok(work.some((r) => r.tick > returned.tick && r.action.taskType === "cook"));
+  assert.equal(busy.world.agents[worker]!.occupation, undefined);
+  assert.equal(busy.world.settlement!.stocks[trip.family]!.money, 1);
+  assert.equal(busy.world.settlement!.stocks.outpost!.wood, 1);
+  assert.equal(busy.world.settlement!.stocks.warehouse!.wood, 0);
+  const feeding = (r: typeof busy) => r.actionResults.find((a) =>
+    a.action.taskType === "feed_dependent" && a.action.agentId.startsWith(trip.family))!.tick;
+  assert.ok(feeding(busy) > feeding(free));
+  assert.ok(!free.world.settlement!.civic[id]);
+});
+
+test("a busy healer declines another visit, and scheduled replenishment supplies exactly one further dose", () => {
+  const run = (quantity: number) => simulateMeals("chain", 25, {
+    ...civicBase, threatTicks: [], warehouseStock: { medicine: quantity }, illnessTicks: 12,
+    illnesses: [{ tick: 0, agentId: "family-1-adult-1" }, { tick: 2, agentId: "family-2-adult-1" },
+      { tick: 12, agentId: "family-1-adult-2" }],
+    medicineRestocks: [{ tick: 10, quantity: 1 }],
+  });
+  const treated = run(1), noReserve = run(0);
+  const results = treated.world.events;
+  const visits = results.filter((e) => e.payload.step === "treat");
+  assert.deepEqual(visits.map((e) => e.payload.patient), ["family-1-adult-1", "family-1-adult-2"]);
+  assert.ok(visits.every((e) => e.payload.step === "treat" && e.type === "stock_changed"));
+  assert.equal(results.find((e) => e.type === "refuse_visit")!.payload.reason, "occupied");
+  assert.equal(results.filter((e) => e.payload.source === "scheduled_restock").length, 1);
+  assert.equal(treated.world.settlement!.stocks.warehouse!.medicine, 0);
+  assert.equal(treated.world.settlement!.stocks.healer!.medicine, 0);
+  assert.equal(noReserve.world.events.filter((e) => e.payload.step === "treat").length, 1);
+  const recovered = (r: typeof treated) => r.world.events.find((e) => e.type === "recovered" && e.agentId === "family-1-adult-1")!.tick;
+  assert.ok(recovered(treated) < recovered(noReserve));
+  const care = treated.actionResults.find((a) => a.action.taskType === "care" && a.action.agentId === "family-1-adult-2")!;
+  assert.equal(treated.actionResults.filter((r) => r.tick === care.tick && r.action.agentId === care.action.agentId).length, 1);
+  assert.ok(!treated.actionResults.some((r) => r.action.agentId === "family-1-adult-1" &&
+    r.tick < recovered(treated) && r.action.taskType !== "call_healer"));
+});
+
+test("illness interrupts a loaded courier and the same shipment resumes after recovery", () => {
+  const { world, actionResults } = simulateMeals("chain", 24, {
+    ...civicBase, warehouseStock: { weapons: 1, wood: 1 }, illnessTicks: 4,
+    illnesses: [{ tick: 5, agentId: "family-1-adult-1" }],
+  });
+  const id = "transport-defense-0", patient = "family-1-adult-1";
+  const started = world.events.find((e) => e.type === "illness_started")!;
+  const recovered = world.events.find((e) => e.type === "recovered")!;
+  assert.equal(started.payload.interruptedTaskId, id);
+  assert.equal(recovered.payload.resumedTaskId, id);
+  assert.equal(recovered.tick, 9);
+  const steps = actionResults.filter((r) => r.action.taskId === id);
+  assert.ok(steps.every((r) => r.tick < started.tick || r.tick >= recovered.tick));
+  assert.equal(steps.find((r) => r.tick >= recovered.tick)!.action.targetLocationId, "outpost");
+  assert.deepEqual(steps.filter((r) => r.action.actionType !== "move").map((r) => r.action.taskType),
+    ["load", "unload", "return_home", "pay_worker"]);
+  assert.equal(world.settlement!.stocks[patient]!.wood, 0);
+  assert.equal(world.settlement!.stocks.outpost!.wood, 1);
+  assert.equal(world.agents[patient]!.occupation, undefined);
+});
+
+test("an empty treasury and insolvent families postpone spending without creating a repeated demand", () => {
+  const { world, actionResults } = simulateMeals("unfunded", 30, { ...civicBase, treasury: 0 });
+  const decisions = actionResults.filter((r) => r.action.agentId === "ruler");
+  assert.deepEqual(decisions.map((r) => r.action.taskType), ["postpone"]);
+  assert.equal(world.tasks["defense-0"]!.status, "failed");
+  assert.equal(world.settlement!.stocks.warehouse!.weapons, 1);
+  assert.equal(world.settlement!.stocks.treasury!.money, 0);
+  assert.equal(world.settlement!.stocks.soldier!.money, undefined);
+});
+
+test("civic authority, a real treasury balance and occupation are checked before effects", () => {
+  const { world, onTick } = createScenario({ seed: "authority", iterations: 12, agentCount: 16, locationCount: 12,
+    settlement: { ...civicBase, treasury: 0, householdStock: { grain: 1 }, illnesses: [{ tick: 0, agentId: "family-1-adult-1" }] },
+  }, "settlement");
+  advanceWorldTick(world, onTick!(world));
+  const id = "defense-0";
+  const before = structuredClone(world.settlement);
+  assert.equal(applyAction(productionAction(world, "family-1-adult-1", "cook"), world).reason, "occupied");
+  assert.ok(!applyAction(civicAction(world, "storekeeper", id, "equip"), world).success);
+  assert.ok(!applyAction(civicAction(world, "ruler", id, "authorize"), world).success);
+  assert.ok(applyAction(civicAction(world, "guard", id, "report"), world).success);
+  assert.equal(applyAction(civicAction(world, "ruler", id, "authorize"), world).reason, "insufficient_payment");
+  assert.equal(applyAction(offerAction(world, "ruler", {
+    kind: "forge", executorId: "smith", defenseId: id, quantity: 1, resource: "weapons", deadlineTick: 10,
+  }), world).reason, "insufficient_payment");
+  assert.deepEqual(world.settlement!.stocks, before!.stocks);
+  assert.deepEqual(world.settlement!.appliedOperations, []);
+});
+
+test("one scripted world exercises every role and records a deferral before payment", () => {
+  const settings = { ...civicBase, treasury: 5, householdStock: { money: 2 }, merchantStock: { money: 0, food: 1 },
+    warehouseStock: { weapons: 0, wood: 1, medicine: 1 }, smithyStock: {}, harvestInterval: 18,
+    illnesses: [{ tick: 13, agentId: "family-2-adult-1" }] };
+  const { world, actionResults } = simulateMeals("full", 40, settings);
+  const participants = new Set(actionResults.map((a) => a.action.agentId));
+  for (const actor of Object.values(world.agents)) {
+    if (actor.roles.some((r) => r.id === "child")) {
+      assert.ok(world.events.some((e) => e.type === "task_completed" && world.tasks[e.taskId!]?.targetEntityIds.includes(actor.id)));
+    } else assert.ok(participants.has(actor.id), actor.id);
+  }
+  const tax = actionResults.filter((r) => r.action.taskId === "tax-defense-0-family-1");
+  assert.deepEqual(tax.filter((r) => r.action.actionType !== "move").map((r) => r.action.taskType),
+    ["demand", "defer", "demand", "pay_tax"]);
+  assert.equal(world.settlement!.stocks.treasury!.money, 0);
+  assert.equal(world.settlement!.stocks.smithy!.money, 4);
+  assert.equal(world.settlement!.stocks.soldier!.money, 2);
+  assert.ok(actionResults.every((r) => r.success && r.action.taskId && world.tasks[r.action.taskId]));
+  assert.equal(new Set(actionResults.map((r) => `${r.tick}:${r.action.agentId}`)).size, actionResults.length);
+  assert.deepEqual(world.events, simulateMeals("full", 40, settings).world.events);
 });
 
 for (const ai of implementedPlugins) {
