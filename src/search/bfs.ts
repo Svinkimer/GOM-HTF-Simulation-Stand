@@ -6,6 +6,7 @@ export type SearchMode = "bfs" | "bfs-visited" | "direct" | "direct-neighbor";
 export interface SearchLimits {
   maxDepth: number;
   maxExpansions: number;
+  maxAttemptWork?: number;
 }
 
 export interface SearchStats {
@@ -50,13 +51,16 @@ export function search(initial: SearchState, limits: SearchLimits, mode: SearchM
                        domain: SearchDomain = localDomain): SearchResult {
   const direct = mode === "direct" || mode === "direct-neighbor";
   const stats = { calls: direct ? 0 : 1, directChecks: 0, expansions: 0, actionChecks: 0, cycles: 0, duplicates: 0 };
-  const { maxDepth, maxExpansions } = limits;
+  const { maxDepth, maxExpansions, maxAttemptWork } = limits;
+  if (maxAttemptWork !== undefined && (!Number.isSafeInteger(maxAttemptWork) || maxAttemptWork < 0)) {
+    throw new RangeError("maxAttemptWork must be a non-negative integer");
+  }
   if (!Number.isSafeInteger(maxDepth) || maxDepth < 0 || !Number.isSafeInteger(maxExpansions) || maxExpansions < 0) {
     throw new RangeError("maxDepth and maxExpansions must be non-negative integers");
   }
   if (goalReached(initial)) return { status: "already_satisfied", plan: [], stats, finalState: initial };
   if (!maxDepth) return { status: "depth_limit", plan: [], stats };
-  if (!maxExpansions) return { status: "expansion_limit", plan: [], stats };
+  if (!maxExpansions || maxAttemptWork === 0) return { status: "expansion_limit", plan: [], stats };
   if (direct) {
     const action = directAction(initial, mode, domain);
     if (action) {
@@ -66,7 +70,9 @@ export function search(initial: SearchState, limits: SearchLimits, mode: SearchM
     }
     stats.calls++;
   }
-  return breadthFirst(initial, limits, mode === "bfs-visited", stats, domain);
+  const remaining = (maxAttemptWork ?? Infinity) - stats.directChecks;
+  return breadthFirst(initial, { maxDepth, maxExpansions: Math.min(maxExpansions, remaining) },
+    mode === "bfs-visited", stats, domain);
 }
 
 // Keep the original entry point for callers that explicitly request BFS.

@@ -51,6 +51,11 @@ test("the player decides before the next NPC turn; only on-time completion of th
   assert.ok(trial.events.every((e) => e.branchId === trial.branchId && e.tick <= 28));
   assert.equal(quest!.taskId, obstacle.taskId);
   assert.equal(quest!.completionEventId, trial.events.find((e) => e.payload.step === "pay_soldier")!.id);
+  assert.equal(quest!.involvement.count, 4);
+  assert.deepEqual(quest!.involvement.contributors.map((c) => c.agentId).sort(), ["guard", "ruler", "soldier", "storekeeper"]);
+  assert.deepEqual(quest!.structure.filter((step) => step !== "travel"),
+    ["report", "initial_shortage", "blockage", "accept_help", "delivery", "approval", "issue", "service", "payment"]);
+  assert.equal(quest!.causalLinks.at(-1)!.eventId, quest!.completionEventId);
   const missingDelivery = { ...trial, events: trial.events.filter((e) => e.payload.step !== "player_deliver") };
   assert.equal(generateSettlementQuest(obstacle, refusal, missingDelivery).quest, null);
   assert.deepEqual(report!.quests, [quest]);

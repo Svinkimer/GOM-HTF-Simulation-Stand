@@ -2,6 +2,8 @@ import type { AgentId, WorldEvent, WorldSnapshot } from "../types.js";
 import type { Quest } from "./generator.js";
 
 interface Evidence {
+  actionId?: string;
+  appliedEventId?: string;
   branchId: string;
   eventId: string;
   type: string;

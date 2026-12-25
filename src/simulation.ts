@@ -99,6 +99,7 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
         searchMode: options.searchMode,
         searchLimits: options.searchLimits,
         onPlanningRequest: hooks.onPlanningRequest,
+        onInactiveRequest: hooks.onInactiveRequest,
         onPlanBuilt(plan) {
           const event = makeEvent(world, "plan_built", plan.id, plan.agentId, undefined, plan.goalTaskId);
           event.planId = plan.id;

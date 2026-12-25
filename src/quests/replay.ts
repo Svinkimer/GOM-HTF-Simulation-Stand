@@ -66,7 +66,7 @@ function settlementReport(options: EpisodeOptions, main: SimulationResult, forks
     const refusal = settlementBranch(options, main, fork, "refuse");
     const trial = settlementBranch(options, main, fork, alternative);
     return { obstacle: fork.obstacle, sharedEventCount: fork.world.events.length, refusal, trial,
-      ...generateSettlementQuest(fork.obstacle, refusal, trial) };
+      ...generateSettlementQuest(fork.obstacle, refusal, trial, fork.world.events) };
   });
   const classification = (obstacle: SettlementObstacle) => {
     if (obstacle.resolvedBeforeDecision) return "resolved_before_decision";

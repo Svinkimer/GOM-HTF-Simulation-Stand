@@ -2,14 +2,69 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { change, median, questTables, type Episode } from "../src/analysis/tables.js";
 import { computeBenchmarkMetrics, normalizedSequenceDistance } from "../src/metrics.js";
-import { computeQuestMetrics, questStructure } from "../src/quests/metrics.js";
+import { computeQuestMetrics, episodeMetrics, questStructure, settlementMetrics } from "../src/quests/metrics.js";
 import { runReplay } from "../src/quests/replay.js";
-import type { AiPlan, ScenarioConfig, WorldState } from "../src/types.js";
+import type { AiPlan, ScenarioConfig, WorldEvent, WorldState } from "../src/types.js";
 
 test("normalizedSequenceDistance returns a normalized edit distance", () => {
   assert.equal(normalizedSequenceDistance(["move", "collect"], ["move", "collect"]), 0);
   assert.equal(normalizedSequenceDistance(["move"], ["collect"]), 1);
   assert.equal(normalizedSequenceDistance(["move", "collect"], ["move", "trade"]), 0.5);
+});
+
+test("two quests in one of two 100-tick episodes give 50% coverage and one quest per 100 ticks", () => {
+  const quests = [
+    { structure: ["production", "trade", "delivery"], involvement: { count: 2 } },
+    { structure: ["production", "trade", "issue", "delivery"], involvement: { count: 4 } },
+  ];
+  assert.deepEqual(episodeMetrics([{ ticks: 100, quests: [] }, { ticks: 100, quests }]), {
+    episodes: 2, ticks: 200, withQuest: 1, quests: 2, pairs: 1, diversity: 1 / 4,
+    averageInvolvement: 3, questFrequency: 0.5, questsPer100Ticks: 1,
+  });
+  assert.equal(episodeMetrics([{ ticks: 100, quests: [] }]).averageInvolvement, null);
+  assert.equal(episodeMetrics([{ ticks: 100, quests: quests.slice(0, 1) }]).diversity, null);
+});
+
+test("causal links follow consumed lots and the actual refusal, not names, recipients or nearby actions", () => {
+  const chain = (resident: string, goods: string) => {
+    const events: WorldEvent[] = [];
+    const event = (id: string, type: string, agentId: string, payload: WorldEvent["payload"], taskId = "goal") => {
+      events.push({ id, type, agentId, taskId, tick: events.length, branchId: "main", message: goods, payload });
+    };
+    const action = (id: string, type: string, actor: string, payload: WorldEvent["payload"], taskId: string) => {
+      event("applied-" + id, "action_applied", actor, {}, taskId);
+      event(id, type, actor, payload, taskId);
+      const applied = events.at(-2)!, effect = events.at(-1)!;
+      applied.actionId = effect.actionId = "action-" + id;
+      applied.executorId = effect.executorId = actor;
+      effect.tick = applied.tick;
+      effect.effectIndex = 0;
+    };
+    const stock = (ownerId: string, before: number, spent: number, received: number) =>
+      ({ ownerId, resource: goods, before, spent, received, after: before - spent + received });
+    action("made", "stock_changed", resident, { recipe: goods, changes: [stock("shop", 0, 0, 1)] }, "production");
+    action("sold", "stock_changed", "trader", { kind: "buy", status: "fulfilled", recipientId: "passive",
+      changes: [stock("shop", 1, 1, 0), stock("house", 0, 0, 1)] }, "trade");
+    action("denied", "order_refused", "supplier", { resource: goods }, "request");
+    action("nearby", "stock_changed", "stranger", { recipe: goods, changes: [stock("other", 0, 0, 1)] }, "unrelated");
+    event("blocked", "goal_blocked", "passive", { eventIds: ["denied"] });
+    event("accepted", "player_request_accepted", "player", { eventIds: ["blocked"], obstacleId: "blocked" });
+    event("delivered", "stock_changed", "player", { step: "player_deliver", obstacleId: "blocked",
+      changes: [stock("house", 1, 0, 1)] });
+    action("used", "stock_changed", "parent", { operationId: "goal", changes: [stock("house", 2, 2, 0)] }, "goal");
+    event("done", "task_completed", "parent", {});
+    return settlementMetrics(events, "done", "blocked");
+  };
+  const first = chain("producer", "wood"), renamed = chain("new-name", "iron");
+  assert.deepEqual(first.structure, ["production", "trade", "refusal", "blockage", "accept_help", "delivery",
+    "consumption", "completion"]);
+  assert.deepEqual(renamed.structure, first.structure);
+  assert.equal(first.involvement.count, 4);
+  assert.equal(renamed.involvement.count, first.involvement.count);
+  assert.deepEqual(first.involvement.contributors.map((c) => c.agentId), ["producer", "trader", "supplier", "parent"]);
+  assert.deepEqual(first.causalLinks.find((e) => e.eventId === "used")!.sources, ["sold", "delivered"]);
+  assert.ok(first.involvement.contributors.every((c) => c.evidence.every((e) => e.actionId && e.appliedEventId)));
+  assert.equal(episodeMetrics([{ ticks: 100, quests: [first, renamed] }]).diversity, 0);
 });
 
 test("quest diversity retains repeated observations and measures a handover as one insertion", () => {

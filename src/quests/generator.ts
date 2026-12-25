@@ -1,9 +1,9 @@
-import type { AgentId, ItemId, LocationId, TaskId, TaskStatus } from "../types.js";
+import type { AgentId, ItemId, LocationId, TaskId, TaskStatus, WorldEvent } from "../types.js";
 import type { ReplayBranch, RequestSnapshot, SettlementBranch } from "./replay.js";
 import type { SettlementObstacle } from "./obstacles.js";
 import type { Situation } from "./situations.js";
 import { measureInvolvement, type Involvement } from "./involvement.js";
-import { questStructure, type QuestStep } from "./metrics.js";
+import { questStructure, settlementMetrics, type QuestStep } from "./metrics.js";
 
 interface Outcome {
   branchId: string;
@@ -27,7 +27,8 @@ export interface Quest {
   outcomes: { refusal: Outcome; help: Outcome };
 }
 
-export function generateSettlementQuest(obstacle: SettlementObstacle, refusal: SettlementBranch, trial: SettlementBranch) {
+export function generateSettlementQuest(obstacle: SettlementObstacle, refusal: SettlementBranch, trial: SettlementBranch,
+                                        prefix: readonly WorldEvent[] = []) {
   const { taskId, id, deadlineTick } = obstacle;
   const events = trial.events.filter((e) => e.branchId === trial.branchId && e.tick <= deadlineTick);
   const playerEvents = events.filter((e) => e.agentId === "player" && e.payload.obstacleId === id && trial.eventIds.includes(e.id));
@@ -49,6 +50,7 @@ export function generateSettlementQuest(obstacle: SettlementObstacle, refusal: S
   const quest = reason === "help_changed_outcome" ? {
     id: `quest-${id}`, taskId, obstacleId: id, group: obstacle.group, deadlineTick,
     assistance: trial.aid!, eventIds: trial.eventIds, completionEventId: trial.completionEventId!,
+    ...settlementMetrics([...prefix, ...events], trial.completionEventId!, id),
   } : null;
   return { reason, quest };
 }

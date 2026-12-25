@@ -7,7 +7,7 @@ import { runReplay } from "../quests/replay.js";
 import type { SearchLimits, SearchMode } from "../search/bfs.js";
 import { runSimulation } from "../simulation.js";
 import type { AiPluginId, InitialConditions } from "../types.js";
-import { measureSearch, searchOrder, type PlanningRequest } from "./search.js";
+import { measureSearch, searchModes, searchOrder, type InactiveRequest, type PlanningRequest } from "./search.js";
 
 export interface BatchConfig {
   settlement?: Partial<import("../scenarios/settlement.js").SettlementConfig>;
@@ -20,6 +20,7 @@ export interface BatchConfig {
   gomMode: SearchMode;
   limits: SearchLimits;
   searchRepeats: number;
+  searchModes?: SearchMode[];
 }
 
 function validate(config: BatchConfig) {
@@ -35,9 +36,13 @@ function validate(config: BatchConfig) {
     }
   }
   if (config.seeds.some((s) => config.warmupSeeds.includes(s))) throw new Error("Warmup and measurement seeds overlap");
+  const modes = config.searchModes ?? searchModes;
+  if (!Array.isArray(modes) || !modes.length || new Set(modes).size !== modes.length || modes.some((m) => !searchModes.includes(m))) {
+    throw new Error("Invalid or duplicate search modes");
+  }
   const { iterations, searchRepeats, limits } = config;
   if (![iterations, searchRepeats].every((n) => Number.isSafeInteger(n) && n > 0) ||
-      ![limits?.maxDepth, limits?.maxExpansions].every((n) => Number.isSafeInteger(n) && n >= 0)) {
+      ![limits?.maxDepth, limits?.maxExpansions, limits?.maxAttemptWork ?? 0].every((n) => Number.isSafeInteger(n) && n >= 0)) {
     throw new Error("Invalid horizon, repeats or search limits");
   }
 }
@@ -67,7 +72,10 @@ export function runBatch(config: BatchConfig, id: string, root = "runs", series 
   validate(config);
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(id)) throw new Error("Invalid run ID");
   if (!["both", "architectures", "search"].includes(series)) throw new Error("Unknown series");
-  const manifest = { id, series, startedAt: new Date().toISOString(), config, environment: environment() };
+  const modes = config.searchModes ?? [...searchModes];
+  const limits = { ...config.limits, maxAttemptWork: config.limits.maxAttemptWork ?? config.limits.maxExpansions };
+  const manifest = { id, series, schemaVersion: 2, startedAt: new Date().toISOString(),
+    config: { ...config, searchModes: modes, limits }, environment: environment() };
   mkdirSync(root, { recursive: true });
   const dir = join(root, id);
   mkdirSync(dir); // Atomic reservation: even a partially written run must never be reused.
@@ -85,7 +93,7 @@ export function runBatch(config: BatchConfig, id: string, root = "runs", series 
     for (const scenario of config.scenarios) for (const seed of seeds) {
       const key = { phase, scenario, seed };
       const options = { scenario, seed, iterations: config.iterations, agents: 4, locations: 6,
-        searchMode: config.gomMode, searchLimits: config.limits, settlement: config.settlement };
+        searchMode: config.gomMode, searchLimits: limits, settlement: config.settlement };
       let initial: InitialConditions | undefined;
       function checkWorld(actual: InitialConditions | undefined) {
         if (!actual) throw new Error("Scenario does not provide initial conditions");
@@ -115,12 +123,14 @@ export function runBatch(config: BatchConfig, id: string, root = "runs", series 
 
       if (series === "architectures") continue;
       const ai = "gom-htf";
-      const requests: PlanningRequest[] = [];
-      const modes = searchOrder(1);
+      const requests: (PlanningRequest | InactiveRequest)[] = [];
       try {
-        const source = runSimulation({ ...options, ai }, { onPlanningRequest: (r) => requests.push(r) });
+        const source = runSimulation({ ...options, ai, searchMode: "bfs" }, {
+          onPlanningRequest: (r) => requests.push(r), onInactiveRequest: (r) => requests.push(r),
+        });
         checkWorld(source.initialConditions);
-        log(join(search, "sources.jsonl"), { ...key, ai, mode: config.gomMode, events: source.world.events });
+        log(join(search, "sources.jsonl"), { ...key, ai, mode: "bfs", requests: requests.length,
+          active: requests.filter((r) => "world" in r).length, events: source.world.events });
       } catch (error) {
         for (const mode of modes) record(search, { ai, mode, error: message(error) }, true);
         continue;
@@ -128,9 +138,13 @@ export function runBatch(config: BatchConfig, id: string, root = "runs", series 
       const failed = new Set<SearchMode>();
       const repeats = phase === "warmup" ? 1 : config.searchRepeats;
       for (const request of requests) {
+        if (!("world" in request)) {
+          log(join(search, "requests.jsonl"), { ...key, attemptId: request.attemptId, inactive: request });
+          continue;
+        }
         log(join(search, "requests.jsonl"), { ...key, attemptId: request.attemptId, request });
         for (let repeat = 0; repeat < repeats; repeat++) {
-          for (const mode of searchOrder(request.attemptId, repeat)) {
+          for (const mode of searchOrder(request.attemptId, repeat, modes)) {
             const attemptKey = { ...key, repeat, mode, attemptId: request.attemptId };
             let result;
             try {

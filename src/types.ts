@@ -261,6 +261,7 @@ export interface PlanningContext {
   searchMode?: import("./search/bfs.js").SearchMode;
   searchLimits?: import("./search/bfs.js").SearchLimits;
   onPlanningRequest?: SimulationRunHooks["onPlanningRequest"];
+  onInactiveRequest?: SimulationRunHooks["onInactiveRequest"];
   onPlanBuilt?: (plan: AiPlan) => void;
 }
 
@@ -409,6 +410,7 @@ export interface SimulationRunHooks {
   onRequest?: (snapshot: import("./quests/replay.js").RequestSnapshot) => void;
   replayBranchId?: string;
   onPlanningRequest?: (request: import("./experiments/search.js").PlanningRequest) => void;
+  onInactiveRequest?: (request: import("./experiments/search.js").InactiveRequest) => void;
   onProgress?: (progress: SimulationProgress) => void;
 }
 

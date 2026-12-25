@@ -1,4 +1,4 @@
-import { search, type SearchMode, type SearchResult } from "../search/bfs.js";
+import { search, type SearchLimits, type SearchMode, type SearchResult } from "../search/bfs.js";
 import { createSearchState, searchTaskForStep } from "../search/domain.js";
 import type { AgentId, AiPlan, ItemId, SimAction, TaskId, WorldSnapshot } from "../types.js";
 import { canApplyAction, hardDeadline, medicineObstacle } from "../world.js";
@@ -49,14 +49,14 @@ export function refusalKey(world: WorldSnapshot, actor: AgentId): string {
   return JSON.stringify([world.agents[actor]!.locationId, goals]);
 }
 
-function primitives(node: MethodNode): MethodNode[] {
+export function primitives(node: MethodNode): MethodNode[] {
   return node.action ? [node] : node.children.flatMap(primitives);
 }
 
 // Each search starts where the previous primitive finished, on a private copy.
 export function planGoal(world: WorldSnapshot, actor: AgentId, goal: RankedGoal,
                          protectedItems: ReadonlySet<ItemId>, trace: PlanningTrace, mode: SearchMode = "bfs",
-                         limits = defaultSearchLimits): SimAction[] {
+                         limits: SearchLimits = defaultSearchLimits): SimAction[] {
   const tree = decomposeGoal(world, actor, goal, { protectedItems: [...protectedItems] }, trace.methods);
   const reject = (reason: string) => {
     trace.rejected.push({ taskId: goal.taskId, reason });
@@ -68,7 +68,9 @@ export function planGoal(world: WorldSnapshot, actor: AgentId, goal: RankedGoal,
   for (const step of primitives(tree)) {
     if (step.actor !== actor) return reject("requires_other_actor");
     const state = createSearchState(current, searchTaskForStep(goal.taskId, step));
-    const { plan, status, stats, finalState } = search(state, limits, mode);
+    const spent = trace.searches.reduce((sum, prior) => sum + prior.stats.expansions + prior.stats.directChecks, 0);
+    const budget = limits.maxAttemptWork === undefined ? limits : { ...limits, maxAttemptWork: limits.maxAttemptWork - spent };
+    const { plan, status, stats, finalState } = search(state, budget, mode);
     trace.searches.push({ taskId: goal.taskId, step: step.name, mode, status, stats });
     if (!finalState) return reject(status);
     actions.push(...plan);

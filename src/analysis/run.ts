@@ -16,7 +16,7 @@ function csv(path: string, rows: Record<string, unknown>[]) {
 }
 
 function analyze(run: string, out = join(run, "results")) {
-  const { config, series, episodes, pairs, failedEpisodes, failedPairs } = readArchive(run);
+  const { config, series, episodes, pairs, failedEpisodes, failedPairs, searchModes } = readArchive(run);
   const scopes = ["all", ...config.scenarios];
   const byScope = (scope: string) => (scenario: string) => scope === "all" || scope === scenario;
   mkdirSync(out, { recursive: true });
@@ -28,7 +28,7 @@ function analyze(run: string, out = join(run, "results")) {
   }
   if (series !== "architectures") {
     const search = scopes.flatMap((scope) => searchTable(scope, pairs.filter((p) => byScope(scope)(p.scenario)),
-      failedEpisodes.filter(byScope(scope)).length, failedPairs.filter(byScope(scope)).length));
+      failedEpisodes.filter(byScope(scope)).length, failedPairs.filter(byScope(scope)).length, searchModes));
     csv(join(out, "search.csv"), search);
   }
   console.log(`Таблицы сохранены в ${out}. Эпизодов архитектур — ${episodes.length}, пар запросов — ${pairs.length}.`);

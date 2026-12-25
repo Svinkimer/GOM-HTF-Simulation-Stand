@@ -31,6 +31,7 @@ import {
   findItemForTask,
   getAgent,
   isMeal,
+  isPredicateSatisfied,
   literalForAction,
   medicineObstacle,
   shortestPath,
@@ -344,8 +345,18 @@ export class GomHtfPlugin extends BasePlugin {
   }
 
   protected captureRequest(attemptId: number, agentId: AgentId, world: WorldSnapshot, context: PlanningContext): void {
+    const ranked = rankGoals(world, agentId);
+    if (context.onInactiveRequest && !ranked.selectedTaskId) {
+      const satisfied = world.agents[agentId]!.activeTasks.find((id) => {
+        const task = world.tasks[id];
+        return task && (task.status === "completed" || task.status === "open" && isPredicateSatisfied(task.goal, world, agentId));
+      });
+      const status = satisfied ? "already_satisfied" : ranked.goals.length ? "blocked_before_search" : "no_active_goal";
+      context.onInactiveRequest({ attemptId, agentId, tick: world.tick, status, taskId: satisfied ?? ranked.goals[0]?.taskId });
+      return;
+    }
     context.onPlanningRequest?.(structuredClone({
-      attemptId, scenario: context.scenario, world: { ...world, events: [] },
+      attemptId, targetTaskId: ranked.selectedTaskId, scenario: context.scenario, world: { ...world, events: [] },
       intentions: this.intentions.get(agentId) ?? createIntentions(agentId),
       limits: context.searchLimits ?? defaultSearchLimits,
       replan: this.invalidated.get(agentId),
