@@ -2,6 +2,7 @@ import { episodeMetrics, type MeasuredQuest } from "../quests/metrics.js";
 import type { SettlementReport } from "../quests/replay.js";
 import type { InactiveRequest, measureSearch } from "../experiments/search.js";
 import type { SearchMode } from "../search/bfs.js";
+import { pairedDifferences } from "./comparisons.js";
 
 type Value = number | null;
 export function change(value: Value, base: Value) {
@@ -18,6 +19,7 @@ export interface Episode {
   candidate: unknown;
   quest: MeasuredQuest | null;
   main?: { config: { iterations: number } };
+  methods?: string[];
   settlement?: Pick<SettlementReport, "totalObstacles" | "checks" | "quests" | "firstObstacle">;
 }
 
@@ -66,10 +68,11 @@ export function questTables(scenario: string, rows: Episode[], architectures: st
     const shared = new Set(gom.episodes.filter((r) => r.status === "ok" && observed(r).length && baseWorlds.has(key(r))).map(key));
     const common = (group: typeof base) => summary(group.episodes.filter((r) => shared.has(key(r))));
     const commonGom = common(gom), commonBase = common(base);
+    const differences = pairedDifferences(gom.episodes, base.episodes);
     return (["D", "N", "frequency", "questsPer100Ticks"] as const).map((metric) => {
       const paired = change(commonGom[metric], commonBase[metric]);
       return { scenario, baseline: base.ai, metric, gom: gom.stats[metric], base: base.stats[metric],
-        ...change(gom.stats[metric], base.stats[metric]), sharedEpisodes: shared.size,
+        ...change(gom.stats[metric], base.stats[metric]), ...differences, sharedEpisodes: shared.size,
         sharedQuests: commonGom.quests, sharedBaseQuests: commonBase.quests,
         sharedGom: commonGom[metric], sharedBase: commonBase[metric], sharedPercent: paired.percent, sharedReason: paired.reason };
     });

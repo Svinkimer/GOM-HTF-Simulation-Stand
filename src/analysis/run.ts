@@ -1,7 +1,8 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { readArchive } from "./archive.js";
+import { readStudy } from "./study.js";
 import { questTables, searchTable } from "./tables.js";
 
 function csv(path: string, rows: Record<string, unknown>[]) {
@@ -16,7 +17,8 @@ function csv(path: string, rows: Record<string, unknown>[]) {
 }
 
 function analyze(run: string, out = join(run, "results")) {
-  const { config, series, episodes, pairs, failedEpisodes, failedPairs, searchModes } = readArchive(run);
+  const load = existsSync(join(run, "study.json")) ? readStudy : readArchive;
+  const { config, series, episodes, pairs, failedEpisodes, failedPairs, searchModes } = load(run);
   const scopes = ["all", ...config.scenarios];
   const byScope = (scope: string) => (scenario: string) => scope === "all" || scope === scenario;
   mkdirSync(out, { recursive: true });

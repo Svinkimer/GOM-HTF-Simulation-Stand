@@ -1,0 +1,778 @@
+{
+  "environment": {
+    "sha": "a7ba1522921ceec5ed9fc181fc22b5be8a1b141c",
+    "dirty": false,
+    "node": "v24.13.0",
+    "dependencies": {"@types/node":"24.13.2","typescript":"5.9.3","undici-types":"7.18.2"},
+    "os": "win32",
+    "release": "10.0.26300",
+    "arch": "x64",
+    "cpu": "Intel(R) Core(TM) i3-10100F CPU @ 3.60GHz",
+    "logicalCpus": 8
+  },
+  "smoke": {
+    "id": "f09-smoke",
+    "series": "both",
+    "ms": 41213,
+    "rawBytes": 18659885,
+    "rows": 10,
+    "episodes": 6,
+    "requests": 640,
+    "active": 131,
+    "checks": 18,
+    "quests": 0,
+    "incomplete": 1,
+    "config": {
+      "phase": "smoke",
+      "scenarios": ["settlement"],
+      "architectures": ["scripted","goap","htn","ghtn","ma-htn","gom-htf"],
+      "iterations": 40,
+      "gomMode": "bfs",
+      "limits": {"maxDepth":16,"maxExpansions":256,"maxAttemptWork":256},
+      "searchRepeats": 8,
+      "searchModes": ["bfs","bfs-visited","direct","direct-neighbor"],
+      "warmupSeeds": [],
+      "seeds": ["f09-smoke-01"],
+      "settlement": {
+        "toolDurability": 3,
+        "harvestInterval": 12,
+        "harvestYield": 2,
+        "manualYield": 1,
+        "hungerPerTick": 5,
+        "hungerThreshold": 70,
+        "mealRelief": 45,
+        "mealDeadlineTicks": 4,
+        "marketInterval": 6,
+        "householdFood": [1,3],
+        "householdStock": {"grain":1,"tools":0,"money":4},
+        "householdTools": {},
+        "smithyStock": {"iron":1,"wood":1},
+        "merchantStock": {"food":3,"grain":2,"money":8},
+        "treasury": 10,
+        "threatTicks": [8],
+        "illnesses": [],
+        "medicineRestocks": [],
+        "illnessTicks": 10,
+        "serviceTicks": 3,
+        "playerStock": {"money":4,"wood":1},
+        "playerTurns": 8,
+        "observationTicks": 8
+      }
+    }
+  },
+  "parts": [
+    {"id":"A","series":"architectures","ms":7730,"rawBytes":15263028,"rows":24,"episodes":18,"checks":21,"quests":6,"incomplete":13},
+    {"id":"B","series":"architectures","ms":8253,"rawBytes":15432734,"rows":24,"episodes":18,"checks":21,"quests":6,"incomplete":30},
+    {"id":"C","series":"architectures","ms":8774,"rawBytes":16073874,"rows":24,"episodes":18,"checks":21,"quests":4,"incomplete":13},
+    {"id":"D","series":"architectures","ms":19202,"rawBytes":24345463,"rows":24,"episodes":18,"checks":40,"incomplete":8},
+    {"id":"E","series":"architectures","ms":8062,"rawBytes":15264622,"rows":24,"episodes":18,"checks":21,"quests":6,"incomplete":13},
+    {"id":"F","series":"architectures","ms":15985,"rawBytes":24788516,"rows":24,"episodes":18,"checks":40,"incomplete":24},
+    {"id":"A","series":"search","ms":99977,"rawBytes":23794073,"rows":16,"requests":1920,"active":241},
+    {"id":"B","series":"search","ms":71724,"rawBytes":22719560,"rows":16,"requests":1920,"active":239},
+    {"id":"C","series":"search","ms":83604,"rawBytes":26298392,"rows":16,"requests":1920,"active":270},
+    {"id":"D","series":"search","ms":137242,"rawBytes":32795458,"rows":16,"requests":1920,"active":337},
+    {"id":"E","series":"search","ms":79847,"rawBytes":23793592,"rows":16,"requests":1920,"active":241},
+    {"id":"F","series":"search","ms":99472,"rawBytes":32313916,"rows":16,"requests":1920,"active":337}
+  ],
+  "series": {
+    "architectures": {
+      "id": "f09-pilot-a",
+      "startedAt": "2026-12-28T22:31:34.859Z",
+      "finishedAt": "2026-12-28T22:32:19.454Z",
+      "elapsedMs": 44595,
+      "batchMs": 68006,
+      "rawBytes": 111168237,
+      "rowsWithWarmup": 144,
+      "errors": 0,
+      "parallelBatches": 2
+    },
+    "search": {
+      "id": "f09-pilot-b",
+      "startedAt": "2026-12-28T22:31:36.734Z",
+      "finishedAt": "2026-12-28T22:36:55.070Z",
+      "elapsedMs": 318336,
+      "batchMs": 571866,
+      "rawBytes": 161714991,
+      "rowsWithWarmup": 96,
+      "errors": 0,
+      "parallelBatches": 2
+    }
+  },
+  "metrics": [
+    {
+      "condition": "all",
+      "legalFirstActions": {"1":7040,"2":2739,"3":274,"4":199,"6":3},
+      "completedByMethod": {
+        "forge_tool": 122,
+        "serve_meal": 1245,
+        "cook_meal": 665,
+        "supply_delivery": 116,
+        "harvest_meal": 381,
+        "market_purchase": 239,
+        "neighbor_delivery": 5,
+        "treat": 18,
+        "pay_soldier": 36,
+        "forge_weapon": 24,
+        "pay_worker": 36
+      },
+      "checksByReason": {"no_available_aid":54,"help_changed_outcome":22,"independent_success":63,"both_failed":25},
+      "architectures": [
+        {"ai":"scripted","episodes":18,"episodesWithQuest":4,"quests":4,"D":0,"N":2},
+        {"ai":"goap","episodes":18,"episodesWithQuest":4,"quests":4,"D":0,"N":2},
+        {"ai":"htn","episodes":18,"episodesWithQuest":4,"quests":4,"D":0,"N":2},
+        {"ai":"ghtn","episodes":18,"episodesWithQuest":4,"quests":4,"D":0,"N":2},
+        {"ai":"ma-htn","episodes":18,"episodesWithQuest":3,"quests":3,"D":0,"N":2},
+        {"ai":"gom-htf","episodes":18,"episodesWithQuest":3,"quests":3,"D":0,"N":2}
+      ],
+      "paired": [
+        {"baseline":"scripted","pairedWorlds":18,"differentMethods":18,"differentOutcomes":18,"differentStructures":4,"differentSharedStructures":3,"sharedEpisodes":3,"sharedQuests":3,"sharedBaseQuests":3,"sharedD":{"gom":0,"base":0},"sharedN":{"gom":2,"base":2}},
+        {"baseline":"goap","pairedWorlds":18,"differentMethods":18,"differentOutcomes":11,"differentStructures":4,"differentSharedStructures":3,"sharedEpisodes":3,"sharedQuests":3,"sharedBaseQuests":3,"sharedD":{"gom":0,"base":0},"sharedN":{"gom":2,"base":2}},
+        {"baseline":"htn","pairedWorlds":18,"differentMethods":18,"differentOutcomes":11,"differentStructures":4,"differentSharedStructures":3,"sharedEpisodes":3,"sharedQuests":3,"sharedBaseQuests":3,"sharedD":{"gom":0,"base":0},"sharedN":{"gom":2,"base":2}},
+        {"baseline":"ghtn","pairedWorlds":18,"differentMethods":18,"differentOutcomes":11,"differentStructures":4,"differentSharedStructures":3,"sharedEpisodes":3,"sharedQuests":3,"sharedBaseQuests":3,"sharedD":{"gom":0,"base":0},"sharedN":{"gom":2,"base":2}},
+        {"baseline":"ma-htn","pairedWorlds":18,"differentMethods":18,"differentOutcomes":11,"differentStructures":3,"differentSharedStructures":3,"sharedEpisodes":3,"sharedQuests":3,"sharedBaseQuests":3,"sharedD":{"gom":0,"base":0},"sharedN":{"gom":2,"base":2}}
+      ],
+      "search": [
+        {"mode":"bfs","attempts":1665,"successes":1454,"limits":0,"changedGoals":0,"invalidPlans":211,"exhausted":0,"technical":0},
+        {"mode":"bfs-visited","attempts":1665,"successes":1454,"limits":0,"changedGoals":0,"invalidPlans":211,"exhausted":0,"technical":0},
+        {"mode":"direct","attempts":1665,"successes":1454,"limits":0,"changedGoals":0,"invalidPlans":211,"exhausted":0,"technical":0},
+        {"mode":"direct-neighbor","attempts":1665,"successes":1454,"limits":0,"changedGoals":0,"invalidPlans":211,"exhausted":0,"technical":0}
+      ]
+    },
+    {
+      "condition": "A",
+      "legalFirstActions": {"1":1000,"2":392,"3":30,"4":22},
+      "completedByMethod": {
+        "forge_tool": 18,
+        "serve_meal": 215,
+        "cook_meal": 117,
+        "supply_delivery": 6,
+        "harvest_meal": 67,
+        "market_purchase": 36
+      },
+      "checksByReason": {"no_available_aid":3,"help_changed_outcome":6,"independent_success":5,"both_failed":7},
+      "architectures": [
+        {"ai":"scripted","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"goap","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"htn","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"ghtn","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"ma-htn","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"gom-htf","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2}
+      ],
+      "paired": [
+        {"baseline":"scripted","pairedWorlds":3,"differentMethods":3,"differentOutcomes":3,"differentStructures":1,"differentSharedStructures":1,"sharedEpisodes":1,"sharedQuests":1,"sharedBaseQuests":1,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":2,"base":2}},
+        {"baseline":"goap","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":1,"differentSharedStructures":1,"sharedEpisodes":1,"sharedQuests":1,"sharedBaseQuests":1,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":2,"base":2}},
+        {"baseline":"htn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":1,"differentSharedStructures":1,"sharedEpisodes":1,"sharedQuests":1,"sharedBaseQuests":1,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":2,"base":2}},
+        {"baseline":"ghtn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":1,"differentSharedStructures":1,"sharedEpisodes":1,"sharedQuests":1,"sharedBaseQuests":1,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":2,"base":2}},
+        {"baseline":"ma-htn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":1,"differentSharedStructures":1,"sharedEpisodes":1,"sharedQuests":1,"sharedBaseQuests":1,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":2,"base":2}}
+      ],
+      "search": [
+        {"mode":"bfs","attempts":241,"successes":207,"limits":0,"changedGoals":0,"invalidPlans":34,"exhausted":0,"technical":0},
+        {"mode":"bfs-visited","attempts":241,"successes":207,"limits":0,"changedGoals":0,"invalidPlans":34,"exhausted":0,"technical":0},
+        {"mode":"direct","attempts":241,"successes":207,"limits":0,"changedGoals":0,"invalidPlans":34,"exhausted":0,"technical":0},
+        {"mode":"direct-neighbor","attempts":241,"successes":207,"limits":0,"changedGoals":0,"invalidPlans":34,"exhausted":0,"technical":0}
+      ]
+    },
+    {
+      "condition": "B",
+      "legalFirstActions": {"1":967,"2":403,"3":50,"4":31},
+      "completedByMethod": {
+        "forge_tool": 18,
+        "serve_meal": 212,
+        "cook_meal": 102,
+        "supply_delivery": 6,
+        "harvest_meal": 62,
+        "market_purchase": 51,
+        "neighbor_delivery": 3
+      },
+      "checksByReason": {"no_available_aid":3,"help_changed_outcome":6,"independent_success":5,"both_failed":7},
+      "architectures": [
+        {"ai":"scripted","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"goap","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"htn","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"ghtn","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"ma-htn","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"gom-htf","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2}
+      ],
+      "paired": [
+        {"baseline":"scripted","pairedWorlds":3,"differentMethods":3,"differentOutcomes":3,"differentStructures":1,"differentSharedStructures":1,"sharedEpisodes":1,"sharedQuests":1,"sharedBaseQuests":1,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":2,"base":2}},
+        {"baseline":"goap","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":1,"differentSharedStructures":1,"sharedEpisodes":1,"sharedQuests":1,"sharedBaseQuests":1,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":2,"base":2}},
+        {"baseline":"htn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":1,"differentSharedStructures":1,"sharedEpisodes":1,"sharedQuests":1,"sharedBaseQuests":1,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":2,"base":2}},
+        {"baseline":"ghtn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":1,"differentSharedStructures":1,"sharedEpisodes":1,"sharedQuests":1,"sharedBaseQuests":1,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":2,"base":2}},
+        {"baseline":"ma-htn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":1,"differentSharedStructures":1,"sharedEpisodes":1,"sharedQuests":1,"sharedBaseQuests":1,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":2,"base":2}}
+      ],
+      "search": [
+        {"mode":"bfs","attempts":239,"successes":206,"limits":0,"changedGoals":0,"invalidPlans":33,"exhausted":0,"technical":0},
+        {"mode":"bfs-visited","attempts":239,"successes":206,"limits":0,"changedGoals":0,"invalidPlans":33,"exhausted":0,"technical":0},
+        {"mode":"direct","attempts":239,"successes":206,"limits":0,"changedGoals":0,"invalidPlans":33,"exhausted":0,"technical":0},
+        {"mode":"direct-neighbor","attempts":239,"successes":206,"limits":0,"changedGoals":0,"invalidPlans":33,"exhausted":0,"technical":0}
+      ]
+    },
+    {
+      "condition": "C",
+      "legalFirstActions": {"1":1084,"2":446,"3":29,"4":24,"6":2},
+      "completedByMethod": {
+        "forge_tool": 18,
+        "serve_meal": 211,
+        "cook_meal": 120,
+        "supply_delivery": 6,
+        "treat": 18,
+        "harvest_meal": 55,
+        "market_purchase": 39,
+        "neighbor_delivery": 1
+      },
+      "checksByReason": {"no_available_aid":15,"help_changed_outcome":4,"independent_success":2},
+      "architectures": [
+        {"ai":"scripted","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"goap","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"htn","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"ghtn","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"ma-htn","episodes":3,"episodesWithQuest":0,"quests":0,"D":null,"N":null},
+        {"ai":"gom-htf","episodes":3,"episodesWithQuest":0,"quests":0,"D":null,"N":null}
+      ],
+      "paired": [
+        {"baseline":"scripted","pairedWorlds":3,"differentMethods":3,"differentOutcomes":3,"differentStructures":1,"differentSharedStructures":0,"sharedEpisodes":0,"sharedQuests":0,"sharedBaseQuests":0,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":null,"base":null}},
+        {"baseline":"goap","pairedWorlds":3,"differentMethods":3,"differentOutcomes":1,"differentStructures":1,"differentSharedStructures":0,"sharedEpisodes":0,"sharedQuests":0,"sharedBaseQuests":0,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":null,"base":null}},
+        {"baseline":"htn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":1,"differentStructures":1,"differentSharedStructures":0,"sharedEpisodes":0,"sharedQuests":0,"sharedBaseQuests":0,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":null,"base":null}},
+        {"baseline":"ghtn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":1,"differentStructures":1,"differentSharedStructures":0,"sharedEpisodes":0,"sharedQuests":0,"sharedBaseQuests":0,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":null,"base":null}},
+        {"baseline":"ma-htn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":1,"differentStructures":0,"differentSharedStructures":0,"sharedEpisodes":0,"sharedQuests":0,"sharedBaseQuests":0,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":null,"base":null}}
+      ],
+      "search": [
+        {"mode":"bfs","attempts":270,"successes":237,"limits":0,"changedGoals":0,"invalidPlans":33,"exhausted":0,"technical":0},
+        {"mode":"bfs-visited","attempts":270,"successes":237,"limits":0,"changedGoals":0,"invalidPlans":33,"exhausted":0,"technical":0},
+        {"mode":"direct","attempts":270,"successes":237,"limits":0,"changedGoals":0,"invalidPlans":33,"exhausted":0,"technical":0},
+        {"mode":"direct-neighbor","attempts":270,"successes":237,"limits":0,"changedGoals":0,"invalidPlans":33,"exhausted":0,"technical":0}
+      ]
+    },
+    {
+      "condition": "D",
+      "legalFirstActions": {"1":1510,"2":552,"3":53,"4":47},
+      "completedByMethod": {
+        "forge_tool": 25,
+        "serve_meal": 191,
+        "cook_meal": 112,
+        "supply_delivery": 46,
+        "pay_soldier": 18,
+        "forge_weapon": 12,
+        "pay_worker": 18,
+        "harvest_meal": 75,
+        "market_purchase": 28
+      },
+      "checksByReason": {"no_available_aid":15,"both_failed":2,"independent_success":23},
+      "architectures": [
+        {"ai":"scripted","episodes":3,"episodesWithQuest":0,"quests":0,"D":null,"N":null},
+        {"ai":"goap","episodes":3,"episodesWithQuest":0,"quests":0,"D":null,"N":null},
+        {"ai":"htn","episodes":3,"episodesWithQuest":0,"quests":0,"D":null,"N":null},
+        {"ai":"ghtn","episodes":3,"episodesWithQuest":0,"quests":0,"D":null,"N":null},
+        {"ai":"ma-htn","episodes":3,"episodesWithQuest":0,"quests":0,"D":null,"N":null},
+        {"ai":"gom-htf","episodes":3,"episodesWithQuest":0,"quests":0,"D":null,"N":null}
+      ],
+      "paired": [
+        {"baseline":"scripted","pairedWorlds":3,"differentMethods":3,"differentOutcomes":3,"differentStructures":0,"differentSharedStructures":0,"sharedEpisodes":0,"sharedQuests":0,"sharedBaseQuests":0,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":null,"base":null}},
+        {"baseline":"goap","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":0,"differentSharedStructures":0,"sharedEpisodes":0,"sharedQuests":0,"sharedBaseQuests":0,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":null,"base":null}},
+        {"baseline":"htn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":0,"differentSharedStructures":0,"sharedEpisodes":0,"sharedQuests":0,"sharedBaseQuests":0,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":null,"base":null}},
+        {"baseline":"ghtn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":0,"differentSharedStructures":0,"sharedEpisodes":0,"sharedQuests":0,"sharedBaseQuests":0,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":null,"base":null}},
+        {"baseline":"ma-htn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":0,"differentSharedStructures":0,"sharedEpisodes":0,"sharedQuests":0,"sharedBaseQuests":0,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":null,"base":null}}
+      ],
+      "search": [
+        {"mode":"bfs","attempts":337,"successes":303,"limits":0,"changedGoals":0,"invalidPlans":34,"exhausted":0,"technical":0},
+        {"mode":"bfs-visited","attempts":337,"successes":303,"limits":0,"changedGoals":0,"invalidPlans":34,"exhausted":0,"technical":0},
+        {"mode":"direct","attempts":337,"successes":303,"limits":0,"changedGoals":0,"invalidPlans":34,"exhausted":0,"technical":0},
+        {"mode":"direct-neighbor","attempts":337,"successes":303,"limits":0,"changedGoals":0,"invalidPlans":34,"exhausted":0,"technical":0}
+      ]
+    },
+    {
+      "condition": "E",
+      "legalFirstActions": {"1":1000,"2":392,"3":30,"4":22},
+      "completedByMethod": {
+        "forge_tool": 18,
+        "serve_meal": 215,
+        "cook_meal": 117,
+        "supply_delivery": 6,
+        "harvest_meal": 67,
+        "market_purchase": 36
+      },
+      "checksByReason": {"no_available_aid":3,"help_changed_outcome":6,"independent_success":5,"both_failed":7},
+      "architectures": [
+        {"ai":"scripted","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"goap","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"htn","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"ghtn","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"ma-htn","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2},
+        {"ai":"gom-htf","episodes":3,"episodesWithQuest":1,"quests":1,"D":null,"N":2}
+      ],
+      "paired": [
+        {"baseline":"scripted","pairedWorlds":3,"differentMethods":3,"differentOutcomes":3,"differentStructures":1,"differentSharedStructures":1,"sharedEpisodes":1,"sharedQuests":1,"sharedBaseQuests":1,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":2,"base":2}},
+        {"baseline":"goap","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":1,"differentSharedStructures":1,"sharedEpisodes":1,"sharedQuests":1,"sharedBaseQuests":1,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":2,"base":2}},
+        {"baseline":"htn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":1,"differentSharedStructures":1,"sharedEpisodes":1,"sharedQuests":1,"sharedBaseQuests":1,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":2,"base":2}},
+        {"baseline":"ghtn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":1,"differentSharedStructures":1,"sharedEpisodes":1,"sharedQuests":1,"sharedBaseQuests":1,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":2,"base":2}},
+        {"baseline":"ma-htn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":1,"differentSharedStructures":1,"sharedEpisodes":1,"sharedQuests":1,"sharedBaseQuests":1,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":2,"base":2}}
+      ],
+      "search": [
+        {"mode":"bfs","attempts":241,"successes":207,"limits":0,"changedGoals":0,"invalidPlans":34,"exhausted":0,"technical":0},
+        {"mode":"bfs-visited","attempts":241,"successes":207,"limits":0,"changedGoals":0,"invalidPlans":34,"exhausted":0,"technical":0},
+        {"mode":"direct","attempts":241,"successes":207,"limits":0,"changedGoals":0,"invalidPlans":34,"exhausted":0,"technical":0},
+        {"mode":"direct-neighbor","attempts":241,"successes":207,"limits":0,"changedGoals":0,"invalidPlans":34,"exhausted":0,"technical":0}
+      ]
+    },
+    {
+      "condition": "F",
+      "legalFirstActions": {"1":1479,"2":554,"3":82,"4":53,"6":1},
+      "completedByMethod": {
+        "forge_tool": 25,
+        "serve_meal": 201,
+        "cook_meal": 97,
+        "supply_delivery": 46,
+        "pay_soldier": 18,
+        "forge_weapon": 12,
+        "pay_worker": 18,
+        "harvest_meal": 55,
+        "market_purchase": 49,
+        "neighbor_delivery": 1
+      },
+      "checksByReason": {"no_available_aid":15,"both_failed":2,"independent_success":23},
+      "architectures": [
+        {"ai":"scripted","episodes":3,"episodesWithQuest":0,"quests":0,"D":null,"N":null},
+        {"ai":"goap","episodes":3,"episodesWithQuest":0,"quests":0,"D":null,"N":null},
+        {"ai":"htn","episodes":3,"episodesWithQuest":0,"quests":0,"D":null,"N":null},
+        {"ai":"ghtn","episodes":3,"episodesWithQuest":0,"quests":0,"D":null,"N":null},
+        {"ai":"ma-htn","episodes":3,"episodesWithQuest":0,"quests":0,"D":null,"N":null},
+        {"ai":"gom-htf","episodes":3,"episodesWithQuest":0,"quests":0,"D":null,"N":null}
+      ],
+      "paired": [
+        {"baseline":"scripted","pairedWorlds":3,"differentMethods":3,"differentOutcomes":3,"differentStructures":0,"differentSharedStructures":0,"sharedEpisodes":0,"sharedQuests":0,"sharedBaseQuests":0,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":null,"base":null}},
+        {"baseline":"goap","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":0,"differentSharedStructures":0,"sharedEpisodes":0,"sharedQuests":0,"sharedBaseQuests":0,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":null,"base":null}},
+        {"baseline":"htn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":0,"differentSharedStructures":0,"sharedEpisodes":0,"sharedQuests":0,"sharedBaseQuests":0,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":null,"base":null}},
+        {"baseline":"ghtn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":0,"differentSharedStructures":0,"sharedEpisodes":0,"sharedQuests":0,"sharedBaseQuests":0,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":null,"base":null}},
+        {"baseline":"ma-htn","pairedWorlds":3,"differentMethods":3,"differentOutcomes":2,"differentStructures":0,"differentSharedStructures":0,"sharedEpisodes":0,"sharedQuests":0,"sharedBaseQuests":0,"sharedD":{"gom":null,"base":null},"sharedN":{"gom":null,"base":null}}
+      ],
+      "search": [
+        {"mode":"bfs","attempts":337,"successes":294,"limits":0,"changedGoals":0,"invalidPlans":43,"exhausted":0,"technical":0},
+        {"mode":"bfs-visited","attempts":337,"successes":294,"limits":0,"changedGoals":0,"invalidPlans":43,"exhausted":0,"technical":0},
+        {"mode":"direct","attempts":337,"successes":294,"limits":0,"changedGoals":0,"invalidPlans":43,"exhausted":0,"technical":0},
+        {"mode":"direct-neighbor","attempts":337,"successes":294,"limits":0,"changedGoals":0,"invalidPlans":43,"exhausted":0,"technical":0}
+      ]
+    }
+  ],
+  "equalAE": 18,
+  "tie": {
+    "condition": "A",
+    "seed": "f09-pilot-002",
+    "actor": "smith",
+    "tick": 1,
+    "options": [
+      ["accept","order-0-family-2-adult-1-smith-forge-tools-accept-1",1,6,12],
+      ["refuse","order-0-family-2-adult-1-smith-forge-tools-refuse-1",1,6,12],
+      ["accept","order-0-family-1-adult-1-smith-forge-tools-accept-1",1,6,12],
+      ["refuse","order-0-family-1-adult-1-smith-forge-tools-refuse-1",1,6,12]
+    ],
+    "selected": {
+      "scripted": "order-0-family-2-adult-1-smith-forge-tools-accept-1",
+      "goap": "order-0-family-2-adult-1-smith-forge-tools-accept-1",
+      "htn": "order-0-family-2-adult-1-smith-forge-tools-accept-1",
+      "ghtn": "order-0-family-2-adult-1-smith-forge-tools-accept-1",
+      "ma-htn": "order-0-family-2-adult-1-smith-forge-tools-accept-1",
+      "gom-htf": "order-0-family-1-adult-1-smith-forge-tools-accept-1"
+    }
+  },
+  "controls": {
+    "ai": "scripted",
+    "iterations": 40,
+    "smith": {
+      "seed": "f09-diag-smith-3",
+      "settlement": {"threatTicks":[0],"householdTools":{"family-2":1},"warehouseStock":{"weapons":0,"wood":0,"medicine":1}},
+      "actor": "smith",
+      "tick": 0,
+      "options": [
+        {"method":"accept","task":"order-0-family-1-adult-2-smith-forge-tools","step":"order_accept","ticks":1,"id":"order-0-family-1-adult-2-smith-forge-tools-accept-0"},
+        {"method":"refuse","task":"order-0-family-1-adult-2-smith-forge-tools","step":"order_refuse","ticks":1,"id":"order-0-family-1-adult-2-smith-forge-tools-refuse-0"},
+        {"method":"accept","task":"order-0-ruler-smith-forge-weapons","step":"order_accept","ticks":1,"id":"order-0-ruler-smith-forge-weapons-accept-0"},
+        {"method":"refuse","task":"order-0-ruler-smith-forge-weapons","step":"order_refuse","ticks":1,"id":"order-0-ruler-smith-forge-weapons-refuse-0"}
+      ],
+      "branches": [
+        {
+          "selected": "order-0-family-1-adult-2-smith-forge-tools-accept-0",
+          "decision": {
+            "tick": 5,
+            "taskId": "order-0-ruler-smith-forge-weapons",
+            "id": "event-4-49",
+            "source": "event-1-20",
+            "cause": "consumption",
+            "aid": null
+          },
+          "obstacle": {
+            "taskId": "order-0-ruler-smith-forge-weapons",
+            "group": "civic",
+            "agentId": "smith",
+            "ownerId": "smithy",
+            "resource": "iron",
+            "quantity": 1,
+            "available": 0,
+            "condition": "forge_input",
+            "cause": "consumption",
+            "initialDeficit": false,
+            "sourceTaskId": "order-0-family-1-adult-2-smith-forge-tools",
+            "eventIds": ["event-1-20","event-4-49"],
+            "id": "event-4-49",
+            "branchId": "main",
+            "tick": 4,
+            "lastTick": 9,
+            "decisionTick": 5,
+            "deadlineTick": 23,
+            "clearedAtTick": 9,
+            "clearedEventId": "event-9-102"
+          },
+          "trace": [
+            {"tick":1,"actor":"smith","task":"order-0-family-1-adult-2-smith-forge-tools","step":"forge_tool","id":"forge_tool-smith-1-order-0-family-1-adult-2-smith-forge-tools","event":"event-1-20"},
+            {"tick":3,"actor":"smith","task":"order-0-family-1-adult-2-smith-forge-tools","step":"order_deliver","id":"order-0-family-1-adult-2-smith-forge-tools-deliver-3","event":"event-3-42"},
+            {"tick":9,"actor":"miner","task":"order-5-smith-miner-supply-iron","step":"order_deliver","id":"order-5-smith-miner-supply-iron-deliver-9","event":"event-9-101"},
+            {"tick":11,"actor":"woodcutter","task":"order-6-smith-woodcutter-supply-wood","step":"order_deliver","id":"order-6-smith-woodcutter-supply-wood-deliver-11","event":"event-11-111"},
+            {"tick":11,"actor":"smith","task":"order-0-ruler-smith-forge-weapons","step":"forge_weapon","id":"forge_weapon-smith-11-order-0-ruler-smith-forge-weapons","event":"event-11-118"},
+            {"tick":12,"actor":"smith","task":"order-0-ruler-smith-forge-weapons","step":"order_deliver","id":"order-0-ruler-smith-forge-weapons-deliver-12","event":"event-12-132"},
+            {"tick":19,"actor":"ruler","task":"defense-0","step":"pay_soldier","id":"defense-0-pay_soldier--ruler-19","event":"event-19-192"}
+          ],
+          "tasks": [
+            {"task":"defense-0","tick":19,"onTime":true},
+            {"task":"order-0-family-1-adult-2-smith-forge-tools","tick":3,"onTime":true},
+            {"task":"order-0-ruler-smith-forge-weapons","tick":12,"onTime":true}
+          ],
+          "treasury": 4,
+          "householdMoney": 1
+        },
+        {
+          "selected": "order-0-ruler-smith-forge-weapons-accept-0",
+          "decision": {
+            "tick": 4,
+            "taskId": "order-0-family-1-adult-2-smith-forge-tools",
+            "id": "event-3-43",
+            "source": "event-1-20",
+            "cause": "consumption",
+            "aid": null
+          },
+          "obstacle": {
+            "taskId": "order-0-family-1-adult-2-smith-forge-tools",
+            "group": "production",
+            "agentId": "smith",
+            "ownerId": "smithy",
+            "resource": "iron",
+            "quantity": 1,
+            "available": 0,
+            "condition": "forge_input",
+            "cause": "consumption",
+            "initialDeficit": false,
+            "sourceTaskId": "order-0-ruler-smith-forge-weapons",
+            "eventIds": ["event-1-20","event-3-43"],
+            "id": "event-3-43",
+            "branchId": "main",
+            "tick": 3,
+            "lastTick": 8,
+            "decisionTick": 4,
+            "deadlineTick": 12,
+            "clearedAtTick": 8,
+            "clearedEventId": "event-8-92"
+          },
+          "trace": [
+            {"tick":1,"actor":"smith","task":"order-0-ruler-smith-forge-weapons","step":"forge_weapon","id":"forge_weapon-smith-1-order-0-ruler-smith-forge-weapons","event":"event-1-20"},
+            {"tick":2,"actor":"smith","task":"order-0-ruler-smith-forge-weapons","step":"order_deliver","id":"order-0-ruler-smith-forge-weapons-deliver-2","event":"event-2-31"},
+            {"tick":8,"actor":"miner","task":"order-4-smith-miner-supply-iron","step":"order_deliver","id":"order-4-smith-miner-supply-iron-deliver-8","event":"event-8-91"},
+            {"tick":9,"actor":"ruler","task":"defense-0","step":"pay_soldier","id":"defense-0-pay_soldier--ruler-9","event":"event-9-112"},
+            {"tick":10,"actor":"woodcutter","task":"order-5-smith-woodcutter-supply-wood","step":"order_deliver","id":"order-5-smith-woodcutter-supply-wood-deliver-10","event":"event-10-115"},
+            {"tick":10,"actor":"smith","task":"order-0-family-1-adult-2-smith-forge-tools","step":"forge_tool","id":"forge_tool-smith-10-order-0-family-1-adult-2-smith-forge-tools","event":"event-10-119"},
+            {"tick":12,"actor":"smith","task":"order-0-family-1-adult-2-smith-forge-tools","step":"order_deliver","id":"order-0-family-1-adult-2-smith-forge-tools-deliver-12","event":"event-12-142"}
+          ],
+          "tasks": [
+            {"task":"defense-0","tick":9,"onTime":true},
+            {"task":"order-0-family-1-adult-2-smith-forge-tools","tick":12,"onTime":true},
+            {"task":"order-0-ruler-smith-forge-weapons","tick":2,"onTime":true}
+          ],
+          "treasury": 4,
+          "householdMoney": 1
+        }
+      ]
+    },
+    "ruler": {
+      "seed": "f09-diag-ruler",
+      "settlement": {
+        "threatTicks": [0],
+        "warehouseStock": {"weapons":1,"wood":0,"medicine":1},
+        "treasury": 1,
+        "householdStock": {"grain":1,"tools":1,"money":4}
+      },
+      "actor": "ruler",
+      "tick": 1,
+      "options": [
+        {"method":"levy","task":"defense-0","step":"levy","target":"family-1","ticks":1,"id":"defense-0-levy-family-1-ruler-1"},
+        {"method":"levy","task":"defense-0","step":"levy","target":"family-2","ticks":1,"id":"defense-0-levy-family-2-ruler-1"},
+        {"method":"postpone","task":"defense-0","step":"postpone","ticks":1,"id":"defense-0-postpone--ruler-1"}
+      ],
+      "branches": [
+        {
+          "selected": "defense-0-levy-family-1-ruler-1",
+          "decision": {
+            "tick": 1,
+            "taskId": "defense-0",
+            "id": "event-0-5",
+            "source": "event-0-5",
+            "cause": "initial_shortage",
+            "aid": "stock"
+          },
+          "obstacle": {
+            "taskId": "defense-0",
+            "group": "civic",
+            "agentId": "ruler",
+            "ownerId": "treasury",
+            "resource": "money",
+            "quantity": 2,
+            "available": 1,
+            "condition": "defense_budget",
+            "cause": "initial_shortage",
+            "initialDeficit": true,
+            "eventIds": ["event-0-5"],
+            "id": "event-0-5",
+            "branchId": "main",
+            "tick": 0,
+            "lastTick": 4,
+            "decisionTick": 1,
+            "deadlineTick": 26,
+            "clearedAtTick": 4,
+            "clearedEventId": "event-4-32"
+          },
+          "trace": [
+            {"tick":1,"actor":"ruler","task":"defense-0","step":"levy","id":"defense-0-levy-family-1-ruler-1","event":"event-1-8"},
+            {"tick":4,"actor":"family-1-adult-2","task":"tax-defense-0-family-1","step":"pay_tax","id":"tax-defense-0-family-1-pay_tax--family-1-adult-2-4","event":"event-4-31"},
+            {"tick":10,"actor":"ruler","task":"defense-0","step":"pay_soldier","id":"defense-0-pay_soldier--ruler-10","event":"event-10-75"}
+          ],
+          "tasks": [{"task":"defense-0","tick":10,"onTime":true},{"task":"tax-defense-0-family-1","tick":4,"onTime":true}],
+          "treasury": 1,
+          "householdMoney": 2
+        },
+        {
+          "selected": "defense-0-postpone--ruler-1",
+          "decision": {
+            "tick": 1,
+            "taskId": "defense-0",
+            "id": "event-0-5",
+            "source": "event-0-5",
+            "cause": "initial_shortage",
+            "aid": "stock"
+          },
+          "obstacle": {
+            "taskId": "defense-0",
+            "group": "civic",
+            "agentId": "ruler",
+            "ownerId": "treasury",
+            "resource": "money",
+            "quantity": 2,
+            "available": 1,
+            "condition": "defense_budget",
+            "cause": "initial_shortage",
+            "initialDeficit": true,
+            "eventIds": ["event-0-5"],
+            "id": "event-0-5",
+            "branchId": "main",
+            "tick": 0,
+            "lastTick": 5,
+            "decisionTick": 1,
+            "deadlineTick": 26,
+            "clearedAtTick": 5,
+            "clearedEventId": "event-5-40"
+          },
+          "trace": [
+            {"tick":1,"actor":"ruler","task":"defense-0","step":"postpone","id":"defense-0-postpone--ruler-1","event":"event-1-8"},
+            {"tick":2,"actor":"ruler","task":"defense-0","step":"levy","id":"defense-0-levy-family-1-ruler-2","event":"event-2-21"},
+            {"tick":5,"actor":"family-1-adult-2","task":"tax-defense-0-family-1","step":"pay_tax","id":"tax-defense-0-family-1-pay_tax--family-1-adult-2-5","event":"event-5-39"},
+            {"tick":11,"actor":"ruler","task":"defense-0","step":"pay_soldier","id":"defense-0-pay_soldier--ruler-11","event":"event-11-84"}
+          ],
+          "tasks": [{"task":"defense-0","tick":11,"onTime":true},{"task":"tax-defense-0-family-1","tick":5,"onTime":true}],
+          "treasury": 1,
+          "householdMoney": 2
+        }
+      ]
+    },
+    "mirror": {
+      "seed": "f09-diag-mirror",
+      "condition": "F",
+      "households": ["family-1","family-2"],
+      "runs": [
+        {"mode":"normal","first":"family-1-adult-1","checked":["order-0-family-2-adult-2-smith-forge-tools","meal-family-1-adult-2-15"],"onTimeMeals":{"family-1":9,"family-2":11}},
+        {"mode":"reverse","first":"soldier","checked":["order-0-family-2-adult-1-smith-forge-tools","meal-family-1-adult-1-10"],"onTimeMeals":{"family-1":11,"family-2":9}},
+        {"mode":"swap","first":"family-1-adult-1","checked":["order-0-family-2-adult-2-smith-forge-tools","meal-family-2-child-16"],"onTimeMeals":{"family-1":13,"family-2":11}},
+        {"mode":"reverse-swap","first":"soldier","checked":["order-0-family-2-adult-1-smith-forge-tools","meal-family-1-adult-1-10"],"onTimeMeals":{"family-1":11,"family-2":12}}
+      ]
+    },
+    "examples": [
+      {
+        "ai": "gom-htf",
+        "seed": "f09-diag-aid",
+        "iterations": 40,
+        "settlement": {
+          "toolDurability": 3,
+          "harvestInterval": 18,
+          "harvestYield": 3,
+          "manualYield": 1,
+          "hungerPerTick": 5,
+          "hungerThreshold": 70,
+          "mealRelief": 45,
+          "mealDeadlineTicks": 4,
+          "marketInterval": 6,
+          "householdFood": [0,0],
+          "householdStock": {"money":0,"tools":1},
+          "householdTools": {},
+          "smithyStock": {"iron":1,"wood":2},
+          "merchantStock": {"food":3,"grain":2,"money":8},
+          "warehouseStock": {"weapons":1,"wood":0,"medicine":1},
+          "treasury": 1,
+          "threatTicks": [2],
+          "illnessTicks": 10,
+          "serviceTicks": 3,
+          "playerStock": {"money":4,"wood":1},
+          "playerTurns": 8,
+          "observationTicks": 8,
+          "illnesses": [],
+          "medicineRestocks": []
+        },
+        "obstacle": {
+          "taskId": "defense-2",
+          "group": "civic",
+          "agentId": "ruler",
+          "ownerId": "treasury",
+          "resource": "money",
+          "quantity": 2,
+          "available": 1,
+          "condition": "defense_budget",
+          "cause": "initial_shortage",
+          "initialDeficit": true,
+          "eventIds": ["event-2-7"],
+          "id": "event-2-7",
+          "branchId": "main",
+          "tick": 2,
+          "lastTick": 3,
+          "decisionTick": 3,
+          "deadlineTick": 28
+        },
+        "reason": "help_changed_outcome",
+        "aid": {"kind":"stock","resource":"money","quantity":1,"ownerId":"treasury","destination":"townHall"},
+        "trial": {
+          "status": "delivered",
+          "completed": true,
+          "completedAtTick": 11,
+          "completionEventId": "event-11-123",
+          "playerCost": 2,
+          "playerEvents": ["event-3-12","event-3-15","event-4-16"]
+        },
+        "refusal": {
+          "status": "refused",
+          "completed": false,
+          "completedAtTick": null,
+          "completionEventId": null,
+          "playerCost": 0,
+          "playerEvents": []
+        },
+        "quest": "quest-event-2-7"
+      },
+      {
+        "ai": "scripted",
+        "seed": "f09-diag-independent-6",
+        "iterations": 42,
+        "settlement": {
+          "toolDurability": 3,
+          "harvestInterval": 12,
+          "harvestYield": 3,
+          "manualYield": 1,
+          "hungerPerTick": 5,
+          "hungerThreshold": 70,
+          "mealRelief": 45,
+          "mealDeadlineTicks": 4,
+          "marketInterval": 6,
+          "householdFood": [0,0],
+          "householdStock": {"money":4},
+          "householdTools": {},
+          "smithyStock": {"iron":1,"wood":1},
+          "merchantStock": {"food":3,"grain":2,"money":8},
+          "warehouseStock": {"weapons":0,"medicine":2,"wood":3},
+          "treasury": 0,
+          "threatTicks": [14,34],
+          "illnessTicks": 10,
+          "serviceTicks": 3,
+          "playerStock": {"money":4,"wood":1},
+          "playerTurns": 8,
+          "observationTicks": 8,
+          "illnesses": [
+            {"tick":20,"agentId":"family-1-adult-1"},
+            {"tick":21,"agentId":"family-2-adult-1"},
+            {"tick":36,"agentId":"family-1-adult-2"}
+          ],
+          "medicineRestocks": [{"tick":30,"quantity":1}]
+        },
+        "obstacle": {
+          "taskId": "meal-family-2-child-8",
+          "group": "household",
+          "agentId": "family-2-adult-1",
+          "ownerId": "family-2",
+          "resource": "food",
+          "quantity": 1,
+          "available": 0,
+          "condition": "no_food_or_grain",
+          "cause": "consumption",
+          "initialDeficit": false,
+          "sourceTaskId": "meal-family-2-adult-1-7",
+          "eventIds": ["event-7-106","event-8-110"],
+          "id": "event-8-110",
+          "branchId": "main",
+          "tick": 8,
+          "lastTick": 9,
+          "decisionTick": 9,
+          "deadlineTick": 12
+        },
+        "reason": "independent_success",
+        "aid": {"kind":"market","resource":"food","quantity":1,"ownerId":"family-2","destination":"home2"},
+        "trial": {
+          "status": "delivered",
+          "completed": true,
+          "completedAtTick": 12,
+          "completionEventId": "event-12-219",
+          "playerCost": 4,
+          "playerEvents": ["event-9-139","event-9-140","event-10-161","event-11-184","event-12-203"]
+        },
+        "refusal": {
+          "status": "refused",
+          "completed": true,
+          "completedAtTick": 12,
+          "completionEventId": "event-12-210",
+          "playerCost": 0,
+          "playerEvents": []
+        },
+        "quest": null
+      }
+    ]
+  },
+  "invalidPlanReasons": {"deadline":211},
+  "deadlineExample": {
+    "condition": "A",
+    "seed": "f09-pilot-002",
+    "attemptId": 297,
+    "task": "meal-family-2-child-15",
+    "agent": "family-2-adult-2",
+    "startTick": 18,
+    "deadlineTick": 19,
+    "steps": 3,
+    "endTick": 20
+  },
+  "measured": {
+    "episodes": 108,
+    "quests": 22,
+    "checks": 164,
+    "incompleteObservations": 101,
+    "requests": 11520,
+    "active": 1665,
+    "searchAttempts": 53280,
+    "rawBytes": 272883228
+  },
+  "sampling": {
+    "mainSeeds": 10,
+    "ticks": 40,
+    "freeBytes": 20999913472,
+    "estimatedRawBytes": 750428877,
+    "seedSelection": "complementary_turn_halves_and_opposite_weapon_reserve",
+    "selectionUsesOutcomes": false
+  }
+}

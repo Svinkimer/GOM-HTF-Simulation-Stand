@@ -1,0 +1,113 @@
+{
+  "phase": "main",
+  "scenarios": [
+    "settlement"
+  ],
+  "architectures": [
+    "scripted",
+    "goap",
+    "htn",
+    "ghtn",
+    "ma-htn",
+    "gom-htf"
+  ],
+  "iterations": 40,
+  "gomMode": "bfs",
+  "limits": {
+    "maxDepth": 16,
+    "maxExpansions": 256,
+    "maxAttemptWork": 256
+  },
+  "searchRepeats": 8,
+  "searchModes": [
+    "bfs",
+    "bfs-visited",
+    "direct",
+    "direct-neighbor"
+  ],
+  "warmupSeeds": [
+    "f09-warmup-main-01"
+  ],
+  "seeds": [
+    "f09-main-229",
+    "f09-main-259",
+    "f09-main-144",
+    "f09-main-260",
+    "f09-main-084",
+    "f09-main-334",
+    "f09-main-411",
+    "f09-main-487",
+    "f09-main-427",
+    "f09-main-504"
+  ],
+  "settlement": {
+    "toolDurability": 3,
+    "harvestInterval": 8,
+    "harvestYield": 2,
+    "manualYield": 1,
+    "hungerPerTick": 5,
+    "hungerThreshold": 70,
+    "mealRelief": 45,
+    "mealDeadlineTicks": 4,
+    "marketInterval": 6,
+    "householdFood": [
+      1,
+      3
+    ],
+    "householdStock": {
+      "grain": 1,
+      "tools": 0,
+      "money": 4
+    },
+    "householdTools": {},
+    "smithyStock": {
+      "iron": 1,
+      "wood": 1
+    },
+    "merchantStock": {
+      "food": 3,
+      "grain": 2,
+      "money": 8
+    },
+    "treasury": 10,
+    "threatTicks": [],
+    "illnesses": [],
+    "medicineRestocks": [],
+    "illnessTicks": 10,
+    "serviceTicks": 3,
+    "playerStock": {
+      "money": 4,
+      "wood": 1
+    },
+    "playerTurns": 8,
+    "observationTicks": 8
+  },
+  "conditions": {
+    "A": {},
+    "B": {
+      "harvestInterval": 12
+    },
+    "C": {
+      "illnesses": [
+        {
+          "tick": 10,
+          "agentId": "family-1-adult-1"
+        }
+      ]
+    },
+    "D": {
+      "threatTicks": [
+        8
+      ]
+    },
+    "E": {
+      "treasury": 1
+    },
+    "F": {
+      "harvestInterval": 12,
+      "threatTicks": [
+        8
+      ]
+    }
+  }
+}

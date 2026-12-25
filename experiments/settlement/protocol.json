@@ -1,0 +1,172 @@
+{
+  "unit": [
+    "condition",
+    "seed"
+  ],
+  "conditions": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F"
+  ],
+  "horizon": 40,
+  "seedGroups": {
+    "development": [
+      "nir-semester-2",
+      "a"
+    ],
+    "demo": [
+      "F07",
+      "b"
+    ],
+    "diagnostics": [
+      "f09-smoke-01",
+      "f09-diag-*"
+    ],
+    "warmup": [
+      "f09-warmup-pilot-01",
+      "f09-warmup-main-01"
+    ],
+    "pilot": [
+      "f09-pilot-002",
+      "f09-pilot-001",
+      "f09-pilot-089"
+    ],
+    "main": [
+      "f09-main-229",
+      "f09-main-259",
+      "f09-main-144",
+      "f09-main-260",
+      "f09-main-084",
+      "f09-main-334",
+      "f09-main-411",
+      "f09-main-487",
+      "f09-main-427",
+      "f09-main-504"
+    ]
+  },
+  "streams": [
+    "population",
+    "stock",
+    "reserve",
+    "relations",
+    "turns",
+    "calendar"
+  ],
+  "reserve": {
+    "weapons": [
+      0,
+      1
+    ],
+    "medicine": 2,
+    "wood": 3
+  },
+  "selection": {
+    "seedPrefix": "f09-main-",
+    "firstCandidate": 1,
+    "lastCandidate": 504,
+    "turnOrder": "complementary_halves",
+    "weapons": "opposite_reserve",
+    "useOutcomes": false
+  },
+  "deadlines": {
+    "mealTicks": 4,
+    "householdOrderTicks": 12,
+    "defenseTicks": 26,
+    "weaponOrderBeforeDefenseTicks": 3,
+    "taxTicks": 10,
+    "noDeadlineObservationTicks": 8
+  },
+  "architectures": {
+    "gomMode": "bfs",
+    "groups": [
+      "household",
+      "production",
+      "civic"
+    ],
+    "decisionOffset": 1,
+    "selection": "first_active_with_complete_window_per_group",
+    "maxChecks": 3,
+    "replayFrom": 0,
+    "decisions": [
+      "refuse",
+      "help"
+    ],
+    "exclude": [
+      "resolved_before_decision",
+      "incomplete_observation",
+      "not_sampled",
+      "no_decision_window"
+    ],
+    "quest": "help_changed_outcome",
+    "negative": [
+      "independent_success",
+      "both_failed",
+      "no_available_aid",
+      "unverified_assistance"
+    ],
+    "pairedWorld": [
+      "condition",
+      "seed"
+    ],
+    "pairedMetrics": [
+      "D",
+      "N"
+    ],
+    "sharedSample": "both_have_quests"
+  },
+  "search": {
+    "source": "bfs",
+    "modes": [
+      "bfs",
+      "bfs-visited",
+      "direct",
+      "direct-neighbor"
+    ],
+    "firstModeIndex": "(attemptId-1+repeat)%4",
+    "repeats": 8,
+    "warmupRepeats": 1,
+    "limits": {
+      "maxDepth": 16,
+      "maxExpansions": 256,
+      "maxAttemptWork": 256
+    },
+    "attemptWork": [
+      "expansions",
+      "directChecks"
+    ],
+    "resetPlanner": true,
+    "timed": "planIntention",
+    "aggregation": [
+      "median_per_input",
+      "mean_and_std_across_inputs"
+    ],
+    "exclude": [
+      "no_active_goal",
+      "already_satisfied",
+      "blocked_before_search",
+      "technical_error"
+    ],
+    "retainFailures": [
+      "invalid_plan",
+      "goal_changed",
+      "exhausted",
+      "depth_limit",
+      "expansion_limit"
+    ],
+    "primaryPair": [
+      "direct-neighbor",
+      "bfs"
+    ]
+  },
+  "excludedPhases": [
+    "development",
+    "demo",
+    "smoke",
+    "diagnostics",
+    "warmup",
+    "pilot"
+  ]
+}

@@ -23,7 +23,7 @@ export interface BatchConfig {
   searchModes?: SearchMode[];
 }
 
-function validate(config: BatchConfig) {
+export function validate(config: BatchConfig) {
   if (!["pilot", "main", "smoke"].includes(config.phase) ||
       !["bfs", "bfs-visited", "direct", "direct-neighbor"].includes(config.gomMode)) {
     throw new Error("Invalid phase or GOM-HTF mode");

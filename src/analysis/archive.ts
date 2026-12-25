@@ -4,6 +4,8 @@ import { isDeepStrictEqual } from "node:util";
 import type { BatchConfig } from "../experiments/batch.js";
 import { searchModes as availableModes, type InactiveRequest, type PlanningRequest, type measureSearch } from "../experiments/search.js";
 import type { SearchMode } from "../search/bfs.js";
+import type { InitialConditions, SimulationResult } from "../types.js";
+import { methodSequence } from "./comparisons.js";
 import { median, type Attempt, type Episode, type SearchPair } from "./tables.js";
 
 type SearchEpisode = { status: string; requests?: number; repeats?: number };
@@ -126,8 +128,9 @@ export function readArchive(run: string) {
   const dir = join(run, phase);
   const world = ["phase", "scenario", "seed"];
   const attempt = [...world, "attemptId", "mode", "repeat"];
-  const worlds = index<{ initial: unknown }>(dir, "worlds", world);
-  const arch = index<Episode & { mode: string | null }>(dir, "architectures/episodes", [...world, "ai"]);
+  const worlds = index<{ initial: InitialConditions }>(dir, "worlds", world);
+  const settlementWorlds = new Map<string, InitialConditions>();
+  const arch = index<Episode & { mode: string | null; main?: SimulationResult }>(dir, "architectures/episodes", [...world, "ai"]);
   const modes = index<SearchEpisode>(dir, "search/episodes", [...world, "mode"]);
   const sources = index<{ mode: string; requests?: number; active?: number }>(dir, "search/sources", world);
   const requests = lines<RequestRow>(join(dir, "search/requests.jsonl"));
@@ -159,6 +162,7 @@ export function readArchive(run: string) {
         }
         if (row.status === "ok") hasWorld = true;
         episodes.push({ scenario, seed, ai, status: row.status, quest: row.quest, candidate: row.candidate,
+          methods: row.settlement && row.main?.actionResults ? methodSequence(row.main) : undefined,
           settlement: row.settlement, main: row.main && { config: row.main.config } });
       }
       if (series !== "architectures") {
@@ -207,7 +211,11 @@ export function readArchive(run: string) {
             entries.every((r, i) => failed.has(searchModes[i]!) === (r.status === "error")), key);
         }
       }
-      if (hasWorld) check(worlds.take(key).initial, key);
+      if (hasWorld) {
+        const { initial } = worlds.take(key);
+        check(initial, key);
+        if (scenario === "settlement") settlementWorlds.set(seed, initial);
+      }
     }
     check(requests.next().done, ["search/requests", "extra"]);
     for (const table of tables) table.finish();
@@ -215,5 +223,5 @@ export function readArchive(run: string) {
     requests.return(undefined);
     for (const table of tables) table.close();
   }
-  return { config, series, episodes, pairs, failedEpisodes, failedPairs, searchModes };
+  return { config, series, episodes, pairs, failedEpisodes, failedPairs, searchModes, worlds: settlementWorlds };
 }
