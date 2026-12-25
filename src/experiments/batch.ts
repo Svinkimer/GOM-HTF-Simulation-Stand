@@ -23,7 +23,8 @@ export interface BatchConfig {
 }
 
 function validate(config: BatchConfig) {
-  if (!["pilot", "main", "smoke"].includes(config.phase) || !["bfs", "bfs-visited"].includes(config.gomMode)) {
+  if (!["pilot", "main", "smoke"].includes(config.phase) ||
+      !["bfs", "bfs-visited", "direct", "direct-neighbor"].includes(config.gomMode)) {
     throw new Error("Invalid phase or GOM-HTF mode");
   }
   for (const key of ["scenarios", "architectures", "seeds", "warmupSeeds"] as const) {

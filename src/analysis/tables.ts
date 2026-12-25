@@ -80,7 +80,7 @@ export function searchTable(scenario: string, pairs: SearchPair[], failedEpisode
     !["no_active_goal", "already_satisfied"].includes(p.bfs.status));
   const measured = active.filter((p) => p.bfs.calls || p["bfs-visited"].calls);
   const average = (values: number[]) => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
-  const summarize = (mode: Attempt["mode"]) => {
+  const summarize = (mode: "bfs" | "bfs-visited") => {
     const rows = measured.map((p) => p[mode]);
     const times = rows.map((r) => r.buildMs);
     const successes = rows.filter((r) => r.status === "found" && r.length > 0 && r.withinDeadline !== false).length;

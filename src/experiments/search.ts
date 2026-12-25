@@ -26,15 +26,17 @@ export function measureSearch(request: PlanningRequest, mode: SearchMode) {
   const buildMs = performance.now() - start;
 
   const trace = plan.planning!;
-  const totals: SearchStats = { calls: 0, expansions: 0, actionChecks: 0, cycles: 0, duplicates: 0 };
-  const calls = trace.searches.map(({ stats, ...search }, index) => {
+  const totals: SearchStats = { calls: 0, directChecks: 0, expansions: 0, actionChecks: 0, cycles: 0, duplicates: 0 };
+  const calls = [];
+  for (const { stats, ...search } of trace.searches) {
     totals.calls += stats.calls;
+    totals.directChecks += stats.directChecks;
     totals.expansions += stats.expansions;
     totals.actionChecks += stats.actionChecks;
     totals.cycles += stats.cycles;
     totals.duplicates += stats.duplicates;
-    return { attemptId, callIndex: index, ...search, ...stats };
-  });
+    if (stats.calls) calls.push({ attemptId, callIndex: calls.length, ...search, ...stats });
+  }
   const taskId = plan.goalTaskId ?? trace.methods[0]?.taskId ?? trace.rejected[0]?.taskId;
   const deadline = taskId ? world.tasks[taskId]?.deadlineTick : undefined;
   const attempt = {

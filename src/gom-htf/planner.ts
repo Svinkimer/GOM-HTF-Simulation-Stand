@@ -1,5 +1,5 @@
-import { bfs, type SearchMode, type SearchResult } from "../search/bfs.js";
-import { createSearchState, goalReached, searchTaskForStep, transition } from "../search/domain.js";
+import { search, type SearchMode, type SearchResult } from "../search/bfs.js";
+import { createSearchState, searchTaskForStep } from "../search/domain.js";
 import type { AgentId, AiPlan, ItemId, SimAction, TaskId, WorldSnapshot } from "../types.js";
 import { canApplyAction, hardDeadline, medicineObstacle } from "../world.js";
 import { rankGoals, type RankedGoal } from "./goals.js";
@@ -12,7 +12,7 @@ export interface PlanningTrace {
   change?: { from: TaskId; to?: TaskId; reason: string; resumed: boolean };
   goals: RankedGoal[];
   methods: MethodTrace[];
-  searches: (Omit<SearchResult, "plan"> & { taskId: TaskId; step: string; mode: SearchMode })[];
+  searches: (Omit<SearchResult, "plan" | "finalState"> & { taskId: TaskId; step: string; mode: SearchMode })[];
   rejected: { taskId: TaskId; reason: string }[];
   reason?: string;
 }
@@ -67,18 +67,12 @@ export function planGoal(world: WorldSnapshot, actor: AgentId, goal: RankedGoal,
   let current = world;
   for (const step of primitives(tree)) {
     if (step.actor !== actor) return reject("requires_other_actor");
-    let state = createSearchState(current, searchTaskForStep(goal.taskId, step));
-    const { plan, status, stats } = bfs(state, limits, mode);
+    const state = createSearchState(current, searchTaskForStep(goal.taskId, step));
+    const { plan, status, stats, finalState } = search(state, limits, mode);
     trace.searches.push({ taskId: goal.taskId, step: step.name, mode, status, stats });
-    if (status !== "found" && status !== "already_satisfied") return reject(status);
-    for (const action of plan) {
-      const next = transition(state, action);
-      if (!next) return reject("invalid_step");
-      state = next;
-      actions.push(action);
-    }
-    if (!goalReached(state)) return reject("subgoal_not_reached");
-    current = state.world;
+    if (!finalState) return reject(status);
+    actions.push(...plan);
+    current = finalState.world;
   }
   // A local plan can end at a real offer, a delivery point or a shift change.
   // The other party's turn is not part of this NPC's search.

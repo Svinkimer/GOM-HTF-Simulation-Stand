@@ -57,7 +57,11 @@ export function orderAction(world: WorldSnapshot, agentId: AgentId, id: TaskId,
 export function moveStep(world: WorldSnapshot, agentId: AgentId, taskId: TaskId, destination: LocationId): SimAction | undefined {
   const from = world.agents[agentId]!.locationId;
   const to = shortestPath(world, from, destination)[1];
-  if (!to) return;
+  if (to) return moveToNeighbor(world, agentId, taskId, to);
+}
+
+export function moveToNeighbor(world: WorldSnapshot, agentId: AgentId, taskId: TaskId, to: LocationId): SimAction {
+  const from = world.agents[agentId]!.locationId;
   return {
     id: `move-${agentId}-${world.tick}-${taskId}-${to}`, agentId, taskId, name: `Перейти: ${from} → ${to}`,
     actionType: "move", taskType: "move", targetLocationId: to, targetAgentIds: [],

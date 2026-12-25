@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import type { MethodConstraints, MethodNode } from "../gom-htf/methods.js";
 import { issueReserveAction } from "../scenarios/medicine.js";
-import { confirmedStep, stepAction, type Operation } from "../settlement/actions.js";
-import type { AgentId, SimAction, TaskId, WorldPredicate, WorldSnapshot, WorldState } from "../types.js";
+import { confirmedStep, moveToNeighbor, stepAction, type Operation } from "../settlement/actions.js";
+import type { AgentId, LocationId, SimAction, TaskId, WorldPredicate, WorldSnapshot, WorldState } from "../types.js";
 import { applyAction, canApplyAction, canIssueReserve, findItemForTask, isPredicateSatisfied, taskRequiresItem } from "../world.js";
 
 export interface SearchTask {
@@ -19,12 +19,19 @@ export interface SearchState {
   confirmed?: boolean;
 }
 
-// Transitions clone the same query, preserving field order. Event IDs and the
-// route taken to reach this state do not affect the local action rules.
-export function stateKey({ world, task, entrySatisfied, confirmed }: SearchState): string {
+// A stock operation is a one-use ID, not a chronological constraint. Two
+// independent credits can also introduce stock fields in opposite orders.
+export function stateKey({ world, task, entrySatisfied, confirmed }: SearchState,
+                         visitedOnLeg?: ReadonlySet<LocationId>): string {
   const { tick, rules, agents, locations, items, tasks, facts, guildOrders } = world;
+  const settlement = world.settlement && {
+    ...world.settlement,
+    appliedOperations: [...world.settlement.appliedOperations].sort(),
+    stocks: Object.fromEntries(Object.entries(world.settlement.stocks).map(([owner, stock]) =>
+      [owner, Object.entries(stock).sort()])),
+  };
   return JSON.stringify([task, entrySatisfied, tick, rules, agents, locations, items, tasks, facts, guildOrders,
-    world.playerRequest, world.settlement, confirmed]);
+    world.playerRequest, settlement, confirmed, visitedOnLeg && [...visitedOnLeg].sort()]);
 }
 
 export function searchTaskForStep(taskId: TaskId, step: MethodNode): SearchTask {
@@ -71,6 +78,7 @@ function withinLimits(state: SearchState, action: SimAction): boolean {
   const { world, task, entrySatisfied } = state;
   const { actor, taskId, constraints, goal } = task;
   if (!entrySatisfied || action.agentId !== actor || !constraints.allowedActions.includes(action.actionType)) return false;
+  if (goal.kind === "agentAt" && goal.agentId && goal.agentId !== actor) return false;
   if (constraints.deadlineTick !== undefined && world.tick > constraints.deadlineTick) return false;
   if (!holds(world, actor, constraints.protectedFacts)) return false;
   if (goal.kind === "settlement") {
@@ -100,8 +108,7 @@ export function actionOptions(state: SearchState): SimAction[] {
       return action && constraints.allowedActions.includes(action.actionType) ? [action] : [];
     }
     if (goal.kind !== "agentAt" || !constraints.allowedActions.includes("move")) return [];
-    return world.locations[agent.locationId]!.neighbors.map(({ to }) =>
-      stepAction(world, actor, taskId, { kind: "travel", to })!);
+    return world.locations[agent.locationId]!.neighbors.map(({ to }) => moveToNeighbor(world, actor, taskId, to));
   }
   const task = world.tasks[taskId];
   const actions: SimAction[] = [];
