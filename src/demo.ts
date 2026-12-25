@@ -1,5 +1,6 @@
-import type { ReplayBranch, runReplay } from "./quests/replay.js";
+import type { ReplayBranch, runReplay, SettlementBranch, SettlementReport } from "./quests/replay.js";
 import type { WorldEvent } from "./types.js";
+import { civicSteps, type CivicStep } from "./settlement/civic.js";
 
 const roles: Record<string, string> = {
   Watchman: "Стражник", Healer: "Лекарь", Storekeeper: "Кладовщик", Player: "Игрок",
@@ -14,7 +15,66 @@ function reference(event: WorldEvent): string {
   return `[такт ${event.tick} · ${event.branchId}/${event.id}]`;
 }
 
-export function formatDemo({ main, comparison, quest }: ReturnType<typeof runReplay>): string {
+function settlementDemo(main: ReturnType<typeof runReplay>["main"], report: SettlementReport): string {
+  const { config, world } = main;
+  const lines = ["Поселение", `${main.pluginId} · seed ${config.seed} · тактов ${config.iterations}`,
+    `Препятствий: ${report.totalObstacles}. Проверено: ${report.checks.length}. Квестов: ${report.quests.length}.`];
+  const reasons: Record<string, string> = {
+    help_changed_outcome: "Помощь изменила исход", independent_success: "Жители справились самостоятельно",
+    both_failed: "Цель не достигнута в обеих ветвях", unverified_assistance: "Вклад игрока не подтверждён",
+    no_available_aid: "Нет доступного способа помочь", resolved_before_decision: "Устранено до решения",
+    incomplete_observation: "Недостаточно тактов для проверки", no_decision_window: "Срок истёк до решения",
+    not_sampled: "Вне выборки",
+  };
+  if (report.firstObstacle) {
+    const first = report.firstObstacle;
+    lines.push(`Первое препятствие: ${first.taskId}. ${reasons[first.reason]}.`);
+  }
+  const actions: Record<string, string> = {
+    player_request_accepted: "Игрок принимает просьбу", player_buy: "Игрок оплачивает покупку",
+    player_authorized: "Получено разрешение на выдачу", player_issue: "Игрок получает запас",
+    player_deliver: "Игрок передаёт ресурс", player_takeover: "Игрок берёт доставку на себя",
+    task_completed: "Задача выполнена", recovered: "Житель выздоровел", task_expired: "Срок истёк",
+    meal_deadline_missed: "Пропущен срок питания", order_refused: "Исполнитель отказался",
+    agent_moved: "Игрок переходит в другую локацию", threat: "Угроза заставе",
+  };
+  const describe = (event: WorldEvent) => {
+    const step = String(event.payload.step ?? event.type);
+    const label = actions[step] ?? civicSteps[step as CivicStep] ?? event.message;
+    const actor = event.agentId && world.agents[event.agentId]?.name;
+    const details = Array.isArray(event.payload.changes) ? event.payload.changes
+      .map((c) => `${c.ownerId}/${c.resource}: ${c.before} → ${c.after}`).join(", ") : "";
+    lines.push(`${reference(event)} ${actor ? actor + ": " : ""}${label}${details ? " · " + details : ""}`);
+  };
+  for (const check of report.checks) {
+    const { obstacle: o, refusal, trial } = check;
+    lines.push("", `${o.taskId} · решение на такте ${o.decisionTick} · срок ${o.deadlineTick}`);
+    for (const event of world.events.slice(0, check.sharedEventCount)) {
+      if (event.id === o.id) {
+        const cause = o.initialDeficit ? "Стартовый дефицит" : o.condition;
+        lines.push(`${reference(event)} ${cause}: ${o.ownerId}/${o.resource}, нужно ${o.quantity}, доступно ${o.available}.`);
+      } else if (o.eventIds.includes(event.id) || event.taskId === o.taskId &&
+          (event.type === "threat" || event.payload.step === "report")) describe(event);
+    }
+    const ending = (branch: SettlementBranch) => branch.completed
+      ? `выполнено на такте ${branch.completedAtTick}` : `не выполнено к такту ${o.deadlineTick}`;
+    lines.push("Отказ:");
+    for (const event of refusal.events) {
+      if (event.taskId === o.taskId && (event.id === refusal.completionEventId ||
+          ["task_expired", "meal_deadline_missed", "order_refused"].includes(event.type))) describe(event);
+    }
+    lines.push(ending(refusal), "Помощь:");
+    for (const event of trial.events) {
+      if (trial.eventIds.includes(event.id) || event.id === trial.completionEventId ||
+          (event.taskId === o.taskId && event.payload.step && event.agentId !== "player")) describe(event);
+    }
+    lines.push(ending(trial), reasons[check.reason] + ".");
+  }
+  return lines.join("\n");
+}
+
+export function formatDemo({ main, comparison, quest, settlement }: ReturnType<typeof runReplay>): string {
+  if (settlement) return settlementDemo(main, settlement);
   const { world, config, diagnostics } = main;
   const role = (id: string) => id === "player" ? "Игрок" : roles[world.agents[id]?.name ?? ""] ?? id;
   const lines = [

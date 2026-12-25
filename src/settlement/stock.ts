@@ -1,4 +1,4 @@
-import { makeEvent } from "../events.js";
+import { makeEvent, type StockChange } from "../events.js";
 import { stockResources, type AgentId, type Resource, type Stock, type StockOperation,
   type TaskId, type WorldSnapshot, type WorldState } from "../types.js";
 
@@ -12,15 +12,6 @@ export function validateStocks(stocks: Record<string, Stock>): void {
       }
     }
   }
-}
-
-interface Change {
-  ownerId: string;
-  resource: Resource;
-  before: number;
-  spent: number;
-  received: number;
-  after: number;
 }
 
 // Reservations are derived, not a second balance. A terminal transition releases them once.
@@ -48,14 +39,14 @@ export function availableStock(world: WorldSnapshot, ownerId: string, resource: 
 
 // Credits cannot fund a withdrawal in the same operation.
 export function prepareStock(world: WorldSnapshot, actor: AgentId, operation: StockOperation,
-                             settling?: TaskId): Change[] | string {
+                             settling?: TaskId): StockChange[] | string {
   const state = world.settlement;
   if (!state || !Object.hasOwn(world.agents, actor)) return "unknown_executor";
   if (!operation.operationId || !operation.movements.length) return "empty_operation";
   if (state.appliedOperations.includes(operation.operationId)) return "duplicate_operation";
   const stocks = Object.values(state.stocks);
   if (new Set(stocks).size !== stocks.length) return "shared_stock";
-  const changes: Change[] = [];
+  const changes: StockChange[] = [];
   for (const movement of operation.movements) {
     const { resource, quantity } = movement;
     if (!stockResources.includes(resource)) return "unknown_resource";

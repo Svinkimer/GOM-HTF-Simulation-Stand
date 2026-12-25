@@ -3,6 +3,8 @@ import { createAiPlugin, normalizePluginId } from "./plugins.js";
 import { createScenario } from "./scenario.js";
 import { traceSituations } from "./quests/situations.js";
 import { advanceIntervention, currentRequest, receiveRequest, type Intervention } from "./quests/player.js";
+import { ObstacleLog } from "./quests/obstacles.js";
+import { advanceSettlementIntervention, startSettlementIntervention, type SettlementIntervention } from "./quests/settlement-player.js";
 import type { ActionResult, AiPluginId, SimulationOptions, SimulationProgress, SimulationResult, SimulationRunHooks, WorldEvent } from "./types.js";
 import { advanceWorldTick, applyAction, finishWorldTick, makeEvent, snapshotWorld } from "./world.js";
 
@@ -29,6 +31,8 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
     ...config, settlement: { ...config.settlement, threatTicks: [], illnesses: [], medicineRestocks: [] },
   } : config;
   let intervention: Intervention | undefined;
+  const obstacles = config.settlement && new ObstacleLog(initialConditions!.world.settlement!.stocks, config.settlement.observationTicks);
+  let settlementIntervention: SettlementIntervention | undefined;
   let awaitingRequest = !!(options.playerDecision || hooks.onRequest);
   let actionsApplied = 0;
   let lastEvent: WorldEvent | undefined;
@@ -41,7 +45,8 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
     worldEvents: world.events.length,
   });
 
-  for (let tick = 0; tick < config.iterations; tick += 1) {
+  const endTick = Math.min(config.iterations - 1, hooks.stopAfterTick ?? Infinity);
+  for (let tick = 0; tick <= endTick; tick += 1) {
     world.tick = tick;
     for (const event of advanceWorldTick(world, onTick?.(world))) {
       lastEvent = event;
@@ -52,7 +57,27 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
       plugin.onWorldEvent(event, world);
     }
 
-    if (awaitingRequest) {
+    if (obstacles) {
+      obstacles.observe(world);
+      const decisions = obstacles.decisions(tick, config.iterations);
+      for (const obstacle of decisions) {
+        if (settlementIntervention) break;
+        const decision = hooks.onSettlementDecision
+          ? hooks.onSettlementDecision(structuredClone({ obstacle, world, actionResults, turnOrder: agentIds,
+            schedule: initialConditions!.schedule, controller: plugin.replayState() }))
+          : options.playerDecision;
+        if (!decision) continue;
+        if (decision === "help" && hooks.replayBranchId) world.branchId = hooks.replayBranchId;
+        settlementIntervention = startSettlementIntervention(world, obstacle, decision);
+      }
+      if (settlementIntervention) {
+        const event = advanceSettlementIntervention(world, settlementIntervention, config.settlement!);
+        if (event) {
+          plugin.onWorldEvent(event, world);
+          obstacles.observe(world);
+        }
+      }
+    } else if (awaitingRequest) {
       const situation = currentRequest(world);
       if (situation) {
         awaitingRequest = false;
@@ -96,6 +121,7 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
         lastEvent = event;
         plugin.onWorldEvent(event, world);
       }
+      obstacles?.observe(world);
       emitProgress(hooks, {
         phase: "action",
         tick,
@@ -113,6 +139,11 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
       lastEvent = event;
       plugin.onWorldEvent(event, world);
     }
+    obstacles?.observe(world);
+    if (settlementIntervention?.status === "active" && tick === settlementIntervention.deadlineTick) {
+      settlementIntervention.status = "failed";
+      settlementIntervention.reason = "deadline";
+    }
     emitProgress(hooks, {
       phase: "tick",
       tick,
@@ -126,6 +157,7 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
 
   const result = attachMetrics({
     intervention,
+    ...(obstacles && { obstacles: obstacles.history, settlementIntervention }),
     situations: traceSituations(world.events),
     initialConditions,
     config,

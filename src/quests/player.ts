@@ -14,9 +14,9 @@ export interface Intervention {
   results: ActionResult[];
 }
 
-function createPlayer(): Agent {
+export function createPlayer(locationId = pharmacy): Agent {
   return {
-    id: playerId, kind: "agent", name: "Player", locationId: pharmacy, tags: ["player"], pluginData: {},
+    id: playerId, kind: "agent", name: "Player", locationId, tags: ["player"], pluginData: {},
     inventory: [], roles: [], traits: [], skills: [], organizationMemberships: [], activeTasks: [], relations: {},
     stats: { stamina: 0, social: 0, cunning: 0, discipline: 0 },
     needs: { food: 0, wealth: 0, safety: 0, social: 0, duty: 0 },

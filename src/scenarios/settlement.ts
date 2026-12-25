@@ -30,6 +30,9 @@ export interface SettlementConfig {
   medicineRestocks: { tick: number; quantity: number }[];
   illnessTicks: number;
   serviceTicks: number;
+  playerStock: Stock;
+  playerTurns: number;
+  observationTicks: number;
 }
 
 export interface SettlementState {
@@ -61,6 +64,7 @@ const defaults: SettlementConfig = {
   smithyStock: { iron: 1, wood: 2 }, merchantStock: { food: 3, grain: 2, money: 8 },
   warehouseStock: { weapons: 1, medicine: 2, wood: 3 }, treasury: 10,
   threatTicks: [14, 34], illnessTicks: 10, serviceTicks: 3,
+  playerStock: { money: 4, wood: 1 }, playerTurns: 8, observationTicks: 8,
   illnesses: [{ tick: 20, agentId: "family-1-adult-1" }, { tick: 21, agentId: "family-2-adult-1" },
     { tick: 36, agentId: "family-1-adult-2" }],
   medicineRestocks: [{ tick: 30, quantity: 1 }],
@@ -132,7 +136,8 @@ export function createSettlement(options: ScenarioBuildOptions, world: WorldStat
       [minFood, maxFood].some((n) => !Number.isSafeInteger(n) || n < 0)) throw new Error("Invalid settlement configuration");
   const { illnessTicks, serviceTicks, threatTicks, illnesses, medicineRestocks } = settings;
   const ticks = [...threatTicks, ...illnesses.map((e) => e.tick), ...medicineRestocks.map((e) => e.tick)];
-  if ([illnessTicks, serviceTicks, ...medicineRestocks.map((e) => e.quantity)].some((n) => !Number.isSafeInteger(n) || n < 1)
+  if ([illnessTicks, serviceTicks, settings.playerTurns, settings.observationTicks, ...medicineRestocks.map((e) => e.quantity)]
+      .some((n) => !Number.isSafeInteger(n) || n < 1)
       || ticks.some((tick) => !Number.isSafeInteger(tick) || tick < 0)
       || new Set(threatTicks).size !== threatTicks.length || new Set(medicineRestocks.map((e) => e.tick)).size !== medicineRestocks.length
       || new Set(illnesses.map((e) => `${e.agentId}:${e.tick}`)).size !== illnesses.length) {
@@ -147,7 +152,7 @@ export function createSettlement(options: ScenarioBuildOptions, world: WorldStat
     households: {},
     appliedOperations: [],
     stocks: { woodcutter: {}, miner: {}, smithy: { ...smithyStock }, merchant: { ...merchantStock }, warehouse: { ...warehouseStock },
-      treasury: { money: treasury }, soldier: {}, outpost: {}, healer: {} },
+      treasury: { money: treasury }, soldier: {}, outpost: {}, healer: {}, player: { ...settings.playerStock } },
   };
   world.settlement = settlement;
   for (const [id, name] of Object.entries(places)) {

@@ -206,7 +206,7 @@ function check(world: WorldSnapshot, actor: AgentId, entry: CivicCase, effect: C
       return true;
     }
     if (step === "pay_worker" && phase === "returned" && is("ruler", "townHall")) {
-      return transfer("treasury", entry.family, "money", wages.courier);
+      return transfer("treasury", entry.worker === "player" ? "player" : entry.family, "money", wages.courier);
     }
   } else {
     const patient = world.agents[entry.patient]!;

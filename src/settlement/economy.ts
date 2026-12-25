@@ -24,7 +24,7 @@ function* executorMethods(world: WorldSnapshot, order: SettlementOrder): Generat
       for (const input of missing) {
         yield offerMethod(world, actor, {
           kind: "supply", executorId: input === "iron" ? "miner" : "woodcutter",
-          resource: input, quantity: 1, deadlineTick: order.deadlineTick,
+          resource: input, quantity: 1, deadlineTick: order.deadlineTick, originTaskId: order.id,
         });
       }
       if (missing.length) return;
@@ -64,20 +64,20 @@ function* mealMethods(world: WorldSnapshot, actor: AgentId, task: SimTask): Gene
   }
 }
 
-function* householdOffers(world: WorldSnapshot, actor: AgentId, family: string, hungry: boolean): Generator<LocalMethod> {
+function* householdOffers(world: WorldSnapshot, actor: AgentId, family: string, originTaskId?: string): Generator<LocalMethod> {
   const state = world.settlement!;
   const stock = availableStock.bind(null, world, family);
   const deadlineTick = world.tick + 12;
-  if (hungry && !stock("food") && !stock("grain") && state.nextHarvestTick[family]! > world.tick + 1) {
+  if (originTaskId && !stock("food") && !stock("grain") && state.nextHarvestTick[family]! > world.tick + 1) {
     for (const resource of ["food", "grain"] as const) {
       if (availableStock(world, "merchant", resource)) {
-        yield offerMethod(world, actor, { kind: "buy", executorId: "merchant", resource, quantity: 1, deadlineTick });
+        yield offerMethod(world, actor, { kind: "buy", executorId: "merchant", resource, quantity: 1, deadlineTick, originTaskId });
       }
     }
     for (const [id, neighbor] of Object.entries(state.households)) {
       if (id === family || availableStock(world, id, "grain") < 2) continue;
       for (const executorId of neighbor.adults) {
-        yield offerMethod(world, actor, { kind: "neighbor", executorId, resource: "grain", quantity: 1, deadlineTick });
+        yield offerMethod(world, actor, { kind: "neighbor", executorId, resource: "grain", quantity: 1, deadlineTick, originTaskId });
       }
     }
   }
@@ -118,5 +118,5 @@ export function* economicMethods(world: WorldSnapshot, actor: AgentId): Generato
   }
   const meals = agent.activeTasks.map((id) => world.tasks[id]).filter((task) => task && isMeal(task) && taskIsActive(task, world, actor));
   for (const task of meals) yield* mealMethods(world, actor, task);
-  if (agent.locationId === home && !pending.length) yield* householdOffers(world, actor, family, meals.length > 0);
+  if (agent.locationId === home && !pending.length) yield* householdOffers(world, actor, family, meals[0]?.id);
 }

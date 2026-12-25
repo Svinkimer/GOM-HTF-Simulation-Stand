@@ -1,5 +1,6 @@
 import type { AgentId, ItemId, LocationId, TaskId, TaskStatus } from "../types.js";
-import type { ReplayBranch, RequestSnapshot } from "./replay.js";
+import type { ReplayBranch, RequestSnapshot, SettlementBranch } from "./replay.js";
+import type { SettlementObstacle } from "./obstacles.js";
 import type { Situation } from "./situations.js";
 import { measureInvolvement, type Involvement } from "./involvement.js";
 import { questStructure, type QuestStep } from "./metrics.js";
@@ -24,6 +25,32 @@ export interface Quest {
   deadlineTick: number;
   success: { taskId: TaskId; status: "completed"; destinationId: LocationId; consumedItemId: ItemId; completedAtTick: number };
   outcomes: { refusal: Outcome; help: Outcome };
+}
+
+export function generateSettlementQuest(obstacle: SettlementObstacle, refusal: SettlementBranch, trial: SettlementBranch) {
+  const { taskId, id, deadlineTick } = obstacle;
+  const events = trial.events.filter((e) => e.branchId === trial.branchId && e.tick <= deadlineTick);
+  const playerEvents = events.filter((e) => e.agentId === "player" && e.payload.obstacleId === id && trial.eventIds.includes(e.id));
+  const accepted = playerEvents.find((e) => e.type === "player_request_accepted" && e.taskId === taskId &&
+    e.tick === obstacle.decisionTick && Array.isArray(e.payload.eventIds) &&
+    obstacle.eventIds.every((source) => (e.payload.eventIds as string[]).includes(source)));
+  const delivered = playerEvents.find((e) => trial.aid?.kind === "takeover"
+    ? e.taskId === trial.aid.tripId && e.payload.step === "return_home"
+    : e.taskId === taskId && e.payload.step === "player_deliver");
+  const completed = events.find((e) => e.id === trial.completionEventId && e.taskId === taskId &&
+    e.tick === trial.completedAtTick);
+  const verified = trial.decision === "help" && refusal.decision === "refuse" &&
+    trial.endTick === deadlineTick && refusal.endTick === deadlineTick && trial.status === "delivered" &&
+    accepted && delivered && completed && delivered.tick >= accepted.tick && delivered.tick <= completed.tick;
+  const reason = refusal.completed ? "independent_success"
+    : trial.reason === "no_available_aid" ? "no_available_aid"
+    : !trial.completed ? "both_failed"
+    : !verified ? "unverified_assistance" : "help_changed_outcome";
+  const quest = reason === "help_changed_outcome" ? {
+    id: `quest-${id}`, taskId, obstacleId: id, group: obstacle.group, deadlineTick,
+    assistance: trial.aid!, eventIds: trial.eventIds, completionEventId: trial.completionEventId!,
+  } : null;
+  return { reason, quest };
 }
 
 function outcome(branch: ReplayBranch, taskId: TaskId): Outcome {

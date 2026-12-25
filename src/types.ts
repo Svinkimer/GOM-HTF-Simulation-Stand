@@ -303,6 +303,7 @@ export interface AiPlugin {
   onWorldEvent(event: WorldEvent, world: WorldState): void;
   getPlanCount(): number;
   getDiagnostics(): PluginDiagnostics;
+  replayState(): unknown;
 }
 
 export interface AiPluginModule {
@@ -403,6 +404,8 @@ export interface SimulationProgress {
 }
 
 export interface SimulationRunHooks {
+  stopAfterTick?: number;
+  onSettlementDecision?: (snapshot: import("./quests/replay.js").SettlementSnapshot) => "help" | "refuse" | undefined;
   onRequest?: (snapshot: import("./quests/replay.js").RequestSnapshot) => void;
   replayBranchId?: string;
   onPlanningRequest?: (request: import("./experiments/search.js").PlanningRequest) => void;
@@ -423,6 +426,8 @@ export interface InitialConditions {
 }
 
 export interface SimulationResult {
+  obstacles?: import("./quests/obstacles.js").SettlementObstacle[];
+  settlementIntervention?: import("./quests/settlement-player.js").SettlementIntervention;
   intervention?: import("./quests/player.js").Intervention;
   situations: import("./quests/situations.js").Situation[];
   initialConditions?: InitialConditions;

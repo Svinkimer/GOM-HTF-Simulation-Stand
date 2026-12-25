@@ -253,6 +253,11 @@ abstract class BasePlugin implements AiPlugin {
     return structuredClone(this.diagnostics);
   }
 
+  // Timings are not part of a decision. A replay must rebuild the actual cache.
+  replayState(): unknown {
+    return { attempts: this.attempts, plansBuilt: this.diagnostics.plansBuilt, planCache: this.planCache };
+  }
+
   getPlanCount(): number {
     return this.diagnostics.plansBuilt;
   }
@@ -333,6 +338,10 @@ export class GomHtfPlugin extends BasePlugin {
   private intentions = new Map<AgentId, IntentionState>();
   private invalidated = new Map<AgentId, NonNullable<PlanningTrace["replan"]>>();
   private refusals = new Map<AgentId, string>();
+
+  replayState(): unknown {
+    return { base: super.replayState(), intentions: this.intentions, invalidated: this.invalidated, refusals: this.refusals };
+  }
 
   protected captureRequest(attemptId: number, agentId: AgentId, world: WorldSnapshot, context: PlanningContext): void {
     context.onPlanningRequest?.(structuredClone({

@@ -25,12 +25,19 @@ export function runCli(argv: string[]): number {
     }
 
     if (argv.includes("--demo")) {
+      const settlement = argv.includes("--scenario=settlement");
       const { simulation, json } = parseCliArgs([
-        "--ai=gom-htf", "--scenario=medicine-storekeeper", "--seed=b", "--iterations=18",
+        "--ai=gom-htf", "--scenario=medicine-storekeeper", ...(settlement ? ["--seed=F07", "--iterations=34"]
+          : ["--seed=b", "--iterations=18"]),
         ...argv.filter((arg) => arg !== "--demo"),
       ]);
-      if (!simulation.scenario?.startsWith("medicine-") || simulation.playerDecision) {
-        throw new Error("Демонстрация сравнивает помощь и отказ в сценариях medicine-*. Используйте --player=compare.");
+      if ((!settlement && !simulation.scenario?.startsWith("medicine-")) || simulation.playerDecision) {
+        throw new Error("Демонстрация сравнивает помощь и отказ в сценариях settlement и medicine-*.");
+      }
+      if (settlement) {
+        simulation.settlement = { threatTicks: [2], treasury: 1, householdStock: { money: 0, tools: 1 },
+          warehouseStock: { weapons: 1, wood: 0, medicine: 1 }, illnesses: [], medicineRestocks: [],
+          harvestInterval: 18, householdFood: [0, 0] };
       }
       const replay = runReplay(simulation);
       console.log(json ? JSON.stringify(replay, null, 2) : formatDemo(replay));
@@ -51,7 +58,8 @@ export function runCli(argv: string[]): number {
       }, result.metrics);
       if (replay) {
         const pair = replay.comparison;
-        if (!pair) console.log("No player request");
+        if (replay.settlement) console.log(formatDemo(replay));
+        else if (!pair) console.log("No player request");
         else {
           const { taskId, tick } = pair.situation;
           console.log(`Request at tick ${tick} for ${taskId}`);
@@ -64,7 +72,8 @@ export function runCli(argv: string[]): number {
         }
       }
       if (cliOptions.simulation.playerDecision) {
-        console.log("Player intervention:", result.intervention?.status ?? "no request", result.intervention?.reason ?? "");
+        const intervention = result.settlementIntervention ?? result.intervention;
+        console.log("Player intervention:", intervention?.status ?? "no request", intervention?.reason ?? "");
       }
     }
     return 0;
@@ -139,13 +148,14 @@ function printHelp(): void {
 
 Usage:
   npm run demo
+  npm run --silent demo -- --scenario=settlement
   npm run --silent demo -- --scenario=medicine-control --json
   npm run simulate -- --ai=goap --iterations=250 --agents=40 --locations=12 --seed=nir-semester-2
   npm run simulate -- --ai=gom-htf --scenario=medicine-control --iterations=18 --seed=a --json
   npm run simulate -- --ai=gom-htf --scenario=medicine-storekeeper --iterations=18 --seed=a --player=help
 
 Options:
-  --player=help|refuse|compare  Respond to the first medicine request or compare both outcomes
+  --player=help|refuse|compare  Respond to the first eligible request or compare the sampled outcomes
   --ai=NAME                  ${listAiPlugins().filter((plugin) => plugin.implemented).map((plugin) => plugin.id).join(" | ")}
   --scenario=NAME            ${listScenarios().join(" | ")} (default: ${DEFAULT_SCENARIO})
   --iterations=N             Simulation ticks

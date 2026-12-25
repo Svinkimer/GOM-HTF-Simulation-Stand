@@ -104,10 +104,10 @@ export function runBatch(config: BatchConfig, id: string, root = "runs", series 
       if (series !== "search") for (const ai of config.architectures) {
         const mode = ai === "gom-htf" ? config.gomMode : null;
         try {
-          const { main, comparison, candidate, quest } = runReplay({ ...options, ai });
+          const { main, comparison, candidate, quest, settlement } = runReplay({ ...options, ai });
           checkWorld(main.initialConditions);
           const { initialConditions, ...episode } = main;
-          record(architectures, { ai, mode, quest, candidate, comparison, main: episode });
+          record(architectures, { ai, mode, quest, candidate, comparison, settlement, main: episode });
         } catch (error) {
           record(architectures, { ai, mode, error: message(error) }, true);
         }
