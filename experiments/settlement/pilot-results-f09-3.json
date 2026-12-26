@@ -1,0 +1,398 @@
+{
+  "id": "f09-3-pilot",
+  "series": "both",
+  "environment": {
+    "sha": "189b2250a209b42a34458103178f695371c397b3",
+    "dirty": false,
+    "node": "v24.13.0",
+    "dependencies": {
+      "@types/node": "24.13.2",
+      "typescript": "5.9.3",
+      "undici-types": "7.18.2"
+    },
+    "os": "win32",
+    "release": "10.0.26300",
+    "arch": "x64",
+    "cpu": "Intel(R) Core(TM) i3-10100F CPU @ 3.60GHz",
+    "logicalCpus": 8
+  },
+  "elapsedMs": 510813,
+  "measured": {
+    "worlds": 18,
+    "episodes": 108,
+    "checks": 180,
+    "quests": 51,
+    "checksByReason": {
+      "both_failed": 75,
+      "help_changed_outcome": 51,
+      "independent_success": 54
+    },
+    "requests": 11520,
+    "activeRequests": 1683,
+    "inactiveByReason": {
+      "no_active_goal": 8924,
+      "blocked_before_search": 913
+    },
+    "searchAttempts": 53856,
+    "invalidByReason": {
+      "deadline": 214
+    },
+    "invalidByAgent": {
+      "family-2-adult-2": 91,
+      "family-2-adult-1": 90,
+      "family-1-adult-1": 26,
+      "family-1-adult-2": 7
+    },
+    "invalidByTask": {
+      "meal": 213,
+      "order": 1
+    }
+  },
+  "deadlineExample": {
+    "condition": "A",
+    "seed": "f09-pilot-002",
+    "attemptId": 297,
+    "taskId": "meal-family-2-child-15",
+    "tick": 18,
+    "actions": [
+      "move-family-2-adult-2-18-meal-family-2-child-15-home2",
+      "cook-family-2-adult-2-19-meal-family-2-child-15",
+      "meal-family-2-adult-2-20-meal-family-2-child-15"
+    ],
+    "plannedEnd": 20,
+    "deadline": 19
+  },
+  "expiredOrderExample": {
+    "condition": "D",
+    "seed": "f09-pilot-002",
+    "attemptId": 631,
+    "taskId": "order-26-family-2-adult-1-family-1-adult-1-neighbor-grain",
+    "orderStatus": "expired",
+    "tick": 39,
+    "actions": [
+      "move-family-1-adult-1-39-order-26-family-2-adult-1-family-1-adult-1-neighbor-grain-field",
+      "move-family-1-adult-1-40-order-26-family-2-adult-1-family-1-adult-1-neighbor-grain-home1"
+    ],
+    "plannedEnd": 40,
+    "deadline": 38
+  },
+  "byCondition": [
+    {"condition":"A","episodes":18,"checks":21,"quests":8,"checksByReason":{"both_failed":8,"help_changed_outcome":8,"independent_success":5},"questsByArchitecture":{"scripted":3,"goap":1,"htn":1,"ghtn":1,"ma-htn":1,"gom-htf":1},"activeRequests":241},
+    {"condition":"B","episodes":18,"checks":21,"quests":8,"checksByReason":{"both_failed":8,"help_changed_outcome":8,"independent_success":5},"questsByArchitecture":{"scripted":3,"goap":1,"htn":1,"ghtn":1,"ma-htn":1,"gom-htf":1},"activeRequests":239},
+    {"condition":"C","episodes":18,"checks":21,"quests":9,"checksByReason":{"both_failed":8,"help_changed_outcome":9,"independent_success":4},"questsByArchitecture":{"scripted":4,"goap":2,"htn":1,"ghtn":1,"ma-htn":1,"gom-htf":0},"activeRequests":270},
+    {"condition":"D","episodes":18,"checks":40,"quests":4,"checksByReason":{"both_failed":18,"independent_success":18,"help_changed_outcome":4},"questsByArchitecture":{"scripted":2,"goap":1,"htn":0,"ghtn":1,"ma-htn":0,"gom-htf":0},"activeRequests":337},
+    {"condition":"E","episodes":18,"checks":37,"quests":20,"checksByReason":{"both_failed":13,"help_changed_outcome":20,"independent_success":4},"questsByArchitecture":{"scripted":5,"goap":3,"htn":3,"ghtn":4,"ma-htn":3,"gom-htf":2},"activeRequests":259},
+    {"condition":"F","episodes":18,"checks":40,"quests":2,"checksByReason":{"both_failed":20,"independent_success":18,"help_changed_outcome":2},"questsByArchitecture":{"scripted":2,"goap":0,"htn":0,"ghtn":0,"ma-htn":0,"gom-htf":0},"activeRequests":337}
+  ],
+  "architectures": [
+    {"ai":"scripted","episodes":18,"obstacles":126,"episodesWithObstacles":18,"obstacleRate":1,"tasks":605,"blockedTasks":96,"blockedTaskRate":0.15867768595041323,"observedBlockedTasks":80,"resolvedBlockedTasks":22,"blockedResolutionRate":0.275,"dueObligations":538,"onTimeObligations":465,"onTimeRate":0.8643122676579925,"candidates":40,"independentSuccesses":4,"autonomy":0.1,"helpChangedOutcomeRate":0.475,"quests":19,"episodesWithQuest":16,"frequency":0.8888888888888888,"questsPer100Ticks":2.638888888888889,"pairs":171,"D":0.4351627276075491,"DWithoutTravel":0.4084333641120343,"N":3.0526315789473686,"noveltyQuests":4,"noveltyCount":3,"novelty":0.28571428571428575},
+    {"ai":"goap","episodes":18,"obstacles":116,"episodesWithObstacles":18,"obstacleRate":1,"tasks":579,"blockedTasks":86,"blockedTaskRate":0.14853195164075994,"observedBlockedTasks":72,"resolvedBlockedTasks":21,"blockedResolutionRate":0.2916666666666667,"dueObligations":487,"onTimeObligations":434,"onTimeRate":0.891170431211499,"candidates":29,"independentSuccesses":9,"autonomy":0.3103448275862069,"helpChangedOutcomeRate":0.27586206896551724,"quests":8,"episodesWithQuest":7,"frequency":0.3888888888888889,"questsPer100Ticks":1.1111111111111112,"pairs":28,"D":0.4839089481946626,"DWithoutTravel":0.5166917293233083,"N":3.625,"noveltyQuests":4,"noveltyCount":3,"novelty":0.025641025641025644},
+    {"ai":"htn","episodes":18,"obstacles":127,"episodesWithObstacles":18,"obstacleRate":1,"tasks":585,"blockedTasks":99,"blockedTaskRate":0.16923076923076924,"observedBlockedTasks":77,"resolvedBlockedTasks":25,"blockedResolutionRate":0.3246753246753247,"dueObligations":492,"onTimeObligations":431,"onTimeRate":0.8760162601626016,"candidates":29,"independentSuccesses":12,"autonomy":0.41379310344827586,"helpChangedOutcomeRate":0.20689655172413793,"quests":6,"episodesWithQuest":5,"frequency":0.2777777777777778,"questsPer100Ticks":0.8333333333333334,"pairs":15,"D":0.41904761904761906,"DWithoutTravel":0.4771929824561403,"N":3.3333333333333335,"noveltyQuests":4,"noveltyCount":3,"novelty":0.2619047619047619},
+    {"ai":"ghtn","episodes":18,"obstacles":124,"episodesWithObstacles":18,"obstacleRate":1,"tasks":590,"blockedTasks":100,"blockedTaskRate":0.1694915254237288,"observedBlockedTasks":82,"resolvedBlockedTasks":28,"blockedResolutionRate":0.34146341463414637,"dueObligations":494,"onTimeObligations":439,"onTimeRate":0.888663967611336,"candidates":29,"independentSuccesses":9,"autonomy":0.3103448275862069,"helpChangedOutcomeRate":0.27586206896551724,"quests":8,"episodesWithQuest":7,"frequency":0.3888888888888889,"questsPer100Ticks":1.1111111111111112,"pairs":28,"D":0.5643912737508797,"DWithoutTravel":0.5789473684210525,"N":4,"noveltyQuests":4,"noveltyCount":3,"novelty":0.27586206896551724},
+    {"ai":"ma-htn","episodes":18,"obstacles":105,"episodesWithObstacles":18,"obstacleRate":1,"tasks":576,"blockedTasks":83,"blockedTaskRate":0.1440972222222222,"observedBlockedTasks":68,"resolvedBlockedTasks":22,"blockedResolutionRate":0.3235294117647059,"dueObligations":491,"onTimeObligations":429,"onTimeRate":0.8737270875763747,"candidates":29,"independentSuccesses":12,"autonomy":0.41379310344827586,"helpChangedOutcomeRate":0.20689655172413793,"quests":6,"episodesWithQuest":5,"frequency":0.2777777777777778,"questsPer100Ticks":0.8333333333333334,"pairs":15,"D":0.43553113553113554,"DWithoutTravel":0.4771929824561403,"N":3.3333333333333335,"noveltyQuests":4,"noveltyCount":3,"novelty":0.30128205128205127},
+    {"ai":"gom-htf","episodes":18,"obstacles":128,"episodesWithObstacles":18,"obstacleRate":1,"tasks":584,"blockedTasks":107,"blockedTaskRate":0.1832191780821918,"observedBlockedTasks":86,"resolvedBlockedTasks":33,"blockedResolutionRate":0.38372093023255816,"dueObligations":490,"onTimeObligations":430,"onTimeRate":0.8775510204081632,"candidates":24,"independentSuccesses":8,"autonomy":0.3333333333333333,"helpChangedOutcomeRate":0.16666666666666666,"quests":4,"episodesWithQuest":4,"frequency":0.2222222222222222,"questsPer100Ticks":0.5555555555555556,"pairs":6,"D":0.5178571428571429,"DWithoutTravel":0.6140350877192983,"N":4,"noveltyQuests":4,"noveltyCount":3,"novelty":0.2857142857142857}
+  ],
+  "search": [
+    {"mode":"bfs","attempts":1683,"successes":1469,"successPercent":87.28461081402259,"technical":0,"invalidPlans":214,"exhausted":0,"changedGoals":0,"limits":0,"zeroCallSuccesses":0,"meanCalls":1.7831253713606654,"meanExpansions":2.106951871657754,"meanDirectChecks":0,"meanDuplicates":0,"meanBuildMs":3.489436036839367,"stdBuildMs":2.967985081203515,"deltaExpansionsPercent":null,"deltaTimePercent":null},
+    {"mode":"bfs-visited","attempts":1683,"successes":1469,"successPercent":87.28461081402259,"technical":0,"invalidPlans":214,"exhausted":0,"changedGoals":0,"limits":0,"zeroCallSuccesses":0,"meanCalls":1.7831253713606654,"meanExpansions":2.106951871657754,"meanDirectChecks":0,"meanDuplicates":0,"meanBuildMs":4.033592394533575,"stdBuildMs":3.4871626820531856,"deltaExpansionsPercent":0,"deltaTimePercent":15.594392674040519},
+    {"mode":"direct","attempts":1683,"successes":1469,"successPercent":87.28461081402259,"technical":0,"invalidPlans":214,"exhausted":0,"changedGoals":0,"limits":0,"zeroCallSuccesses":913,"meanCalls":0.48841354723707664,"meanExpansions":0.8122400475341652,"meanDirectChecks":1.2947118241235889,"meanDuplicates":0,"meanBuildMs":3.5047308377894373,"stdBuildMs":2.9589590086259667,"deltaExpansionsPercent":-61.44952058657643,"deltaTimePercent":0.43831727501512785},
+    {"mode":"direct-neighbor","attempts":1683,"successes":1469,"successPercent":87.28461081402259,"technical":0,"invalidPlans":214,"exhausted":0,"changedGoals":0,"limits":0,"zeroCallSuccesses":1288,"meanCalls":0.12774806892453952,"meanExpansions":0.45157456922162803,"meanDirectChecks":1.655377302436126,"meanDuplicates":0,"meanBuildMs":3.367583719548251,"stdBuildMs":2.8862433476079157,"deltaExpansionsPercent":-78.56739988719684,"deltaTimePercent":-3.4920347014438047}
+  ],
+  "differencesFromBfs": {
+    "bfs-visited": {
+      "status": 0,
+      "taskId": 0,
+      "actions": 0,
+      "cost": 0,
+      "withinDeadline": 0,
+      "verification": 0
+    },
+    "direct": {
+      "status": 0,
+      "taskId": 0,
+      "actions": 0,
+      "cost": 0,
+      "withinDeadline": 0,
+      "verification": 0
+    },
+    "direct-neighbor": {
+      "status": 0,
+      "taskId": 0,
+      "actions": 0,
+      "cost": 0,
+      "withinDeadline": 0,
+      "verification": 0
+    }
+  },
+  "controls": {
+    "cases": 14,
+    "modeRuns": 56,
+    "allPlansMatch": true,
+    "rows": [
+      {
+        "depth": 3,
+        "width": 1,
+        "actions": [
+          "iron",
+          "wood",
+          "forge_tool-smith-2-order-0-family-1-adult-1-smith-forge-tools"
+        ],
+        "cost": 3,
+        "withinDeadline": true,
+        "modes": [
+          {"mode":"bfs","status":"found","calls":1,"directChecks":0,"expansions":3,"duplicates":0,"medianMs":1.573999999999998},
+          {"mode":"bfs-visited","status":"found","calls":1,"directChecks":0,"expansions":3,"duplicates":0,"medianMs":1.9517499999999899},
+          {"mode":"direct","status":"found","calls":1,"directChecks":1,"expansions":3,"duplicates":0,"medianMs":2.0237999999999943},
+          {"mode":"direct-neighbor","status":"found","calls":1,"directChecks":1,"expansions":3,"duplicates":0,"medianMs":1.9581499999999892}
+        ]
+      },
+      {
+        "depth": 3,
+        "width": 2,
+        "actions": [
+          "iron",
+          "wood",
+          "forge_tool-smith-2-order-0-family-1-adult-1-smith-forge-tools"
+        ],
+        "cost": 3,
+        "withinDeadline": true,
+        "modes": [
+          {"mode":"bfs","status":"found","calls":1,"directChecks":0,"expansions":4,"duplicates":0,"medianMs":2.3954999999999984},
+          {"mode":"bfs-visited","status":"found","calls":1,"directChecks":0,"expansions":4,"duplicates":1,"medianMs":3.2860000000000014},
+          {"mode":"direct","status":"found","calls":1,"directChecks":0,"expansions":4,"duplicates":0,"medianMs":2.460099999999983},
+          {"mode":"direct-neighbor","status":"found","calls":1,"directChecks":0,"expansions":4,"duplicates":0,"medianMs":2.6051499999999805}
+        ]
+      },
+      {
+        "depth": 4,
+        "width": 1,
+        "actions": [
+          "iron",
+          "wood",
+          "iron-2",
+          "forge_tool-smith-3-order-0-family-1-adult-1-smith-forge-tools"
+        ],
+        "cost": 4,
+        "withinDeadline": true,
+        "modes": [
+          {"mode":"bfs","status":"found","calls":1,"directChecks":0,"expansions":4,"duplicates":0,"medianMs":1.8476999999999748},
+          {"mode":"bfs-visited","status":"found","calls":1,"directChecks":0,"expansions":4,"duplicates":0,"medianMs":2.5757499999999993},
+          {"mode":"direct","status":"found","calls":1,"directChecks":1,"expansions":4,"duplicates":0,"medianMs":2.295950000000005},
+          {"mode":"direct-neighbor","status":"found","calls":1,"directChecks":1,"expansions":4,"duplicates":0,"medianMs":2.3080500000000086}
+        ]
+      },
+      {
+        "depth": 4,
+        "width": 2,
+        "actions": [
+          "iron",
+          "wood",
+          "iron-2",
+          "forge_tool-smith-3-order-0-family-1-adult-1-smith-forge-tools"
+        ],
+        "cost": 4,
+        "withinDeadline": true,
+        "modes": [
+          {"mode":"bfs","status":"found","calls":1,"directChecks":0,"expansions":8,"duplicates":0,"medianMs":5.0750999999999635},
+          {"mode":"bfs-visited","status":"found","calls":1,"directChecks":0,"expansions":7,"duplicates":3,"medianMs":5.841499999999996},
+          {"mode":"direct","status":"found","calls":1,"directChecks":0,"expansions":8,"duplicates":0,"medianMs":5.212600000000009},
+          {"mode":"direct-neighbor","status":"found","calls":1,"directChecks":0,"expansions":8,"duplicates":0,"medianMs":4.988049999999987}
+        ]
+      },
+      {
+        "depth": 4,
+        "width": 3,
+        "actions": [
+          "iron",
+          "wood",
+          "iron-2",
+          "forge_tool-smith-3-order-0-family-1-adult-1-smith-forge-tools"
+        ],
+        "cost": 4,
+        "withinDeadline": true,
+        "modes": [
+          {"mode":"bfs","status":"found","calls":1,"directChecks":0,"expansions":11,"duplicates":0,"medianMs":7.184149999999988},
+          {"mode":"bfs-visited","status":"found","calls":1,"directChecks":0,"expansions":8,"duplicates":5,"medianMs":8.235749999999996},
+          {"mode":"direct","status":"found","calls":1,"directChecks":0,"expansions":11,"duplicates":0,"medianMs":7.2861500000000206},
+          {"mode":"direct-neighbor","status":"found","calls":1,"directChecks":0,"expansions":11,"duplicates":0,"medianMs":7.272699999999986}
+        ]
+      },
+      {
+        "depth": 5,
+        "width": 1,
+        "actions": [
+          "iron",
+          "wood",
+          "iron-2",
+          "wood-2",
+          "forge_tool-smith-4-order-0-family-1-adult-1-smith-forge-tools"
+        ],
+        "cost": 5,
+        "withinDeadline": true,
+        "modes": [
+          {"mode":"bfs","status":"found","calls":1,"directChecks":0,"expansions":5,"duplicates":0,"medianMs":2.2719999999999345},
+          {"mode":"bfs-visited","status":"found","calls":1,"directChecks":0,"expansions":5,"duplicates":0,"medianMs":3.27170000000001},
+          {"mode":"direct","status":"found","calls":1,"directChecks":1,"expansions":5,"duplicates":0,"medianMs":2.7065000000000055},
+          {"mode":"direct-neighbor","status":"found","calls":1,"directChecks":1,"expansions":5,"duplicates":0,"medianMs":2.639050000000111}
+        ]
+      },
+      {
+        "depth": 5,
+        "width": 2,
+        "actions": [
+          "iron",
+          "wood",
+          "iron-2",
+          "wood-2",
+          "forge_tool-smith-4-order-0-family-1-adult-1-smith-forge-tools"
+        ],
+        "cost": 5,
+        "withinDeadline": true,
+        "modes": [
+          {"mode":"bfs","status":"found","calls":1,"directChecks":0,"expansions":16,"duplicates":0,"medianMs":10.623950000000036},
+          {"mode":"bfs-visited","status":"found","calls":1,"directChecks":0,"expansions":11,"duplicates":6,"medianMs":9.98700000000008},
+          {"mode":"direct","status":"found","calls":1,"directChecks":0,"expansions":16,"duplicates":0,"medianMs":10.382849999999962},
+          {"mode":"direct-neighbor","status":"found","calls":1,"directChecks":0,"expansions":16,"duplicates":0,"medianMs":10.878100000000018}
+        ]
+      },
+      {
+        "depth": 5,
+        "width": 3,
+        "actions": [
+          "iron",
+          "wood",
+          "iron-2",
+          "wood-2",
+          "forge_tool-smith-4-order-0-family-1-adult-1-smith-forge-tools"
+        ],
+        "cost": 5,
+        "withinDeadline": true,
+        "modes": [
+          {"mode":"bfs","status":"found","calls":1,"directChecks":0,"expansions":32,"duplicates":0,"medianMs":22.419149999999945},
+          {"mode":"bfs-visited","status":"found","calls":1,"directChecks":0,"expansions":15,"duplicates":14,"medianMs":17.165349999999876},
+          {"mode":"direct","status":"found","calls":1,"directChecks":0,"expansions":32,"duplicates":0,"medianMs":23.342800000000125},
+          {"mode":"direct-neighbor","status":"found","calls":1,"directChecks":0,"expansions":32,"duplicates":0,"medianMs":23.856499999999983}
+        ]
+      },
+      {
+        "depth": 5,
+        "width": 4,
+        "actions": [
+          "iron",
+          "wood",
+          "iron-2",
+          "wood-2",
+          "forge_tool-smith-4-order-0-family-1-adult-1-smith-forge-tools"
+        ],
+        "cost": 5,
+        "withinDeadline": true,
+        "modes": [
+          {"mode":"bfs","status":"found","calls":1,"directChecks":0,"expansions":42,"duplicates":0,"medianMs":31.122150000000147},
+          {"mode":"bfs-visited","status":"found","calls":1,"directChecks":0,"expansions":16,"duplicates":17,"medianMs":19.72050000000013},
+          {"mode":"direct","status":"found","calls":1,"directChecks":0,"expansions":42,"duplicates":0,"medianMs":30.356449999999768},
+          {"mode":"direct-neighbor","status":"found","calls":1,"directChecks":0,"expansions":42,"duplicates":0,"medianMs":30.16599999999994}
+        ]
+      },
+      {
+        "depth": 6,
+        "width": 1,
+        "actions": [
+          "iron",
+          "wood",
+          "iron-2",
+          "wood-2",
+          "iron-3",
+          "forge_tool-smith-5-order-0-family-1-adult-1-smith-forge-tools"
+        ],
+        "cost": 6,
+        "withinDeadline": true,
+        "modes": [
+          {"mode":"bfs","status":"found","calls":1,"directChecks":0,"expansions":6,"duplicates":0,"medianMs":2.6375500000001466},
+          {"mode":"bfs-visited","status":"found","calls":1,"directChecks":0,"expansions":6,"duplicates":0,"medianMs":3.945799999999963},
+          {"mode":"direct","status":"found","calls":1,"directChecks":1,"expansions":6,"duplicates":0,"medianMs":3.27494999999999},
+          {"mode":"direct-neighbor","status":"found","calls":1,"directChecks":1,"expansions":6,"duplicates":0,"medianMs":3.1275499999999283}
+        ]
+      },
+      {
+        "depth": 6,
+        "width": 2,
+        "actions": [
+          "iron",
+          "wood",
+          "iron-2",
+          "wood-2",
+          "iron-3",
+          "forge_tool-smith-5-order-0-family-1-adult-1-smith-forge-tools"
+        ],
+        "cost": 6,
+        "withinDeadline": true,
+        "modes": [
+          {"mode":"bfs","status":"found","calls":1,"directChecks":0,"expansions":32,"duplicates":0,"medianMs":20.421949999999924},
+          {"mode":"bfs-visited","status":"found","calls":1,"directChecks":0,"expansions":16,"duplicates":10,"medianMs":14.421649999999772},
+          {"mode":"direct","status":"found","calls":1,"directChecks":0,"expansions":32,"duplicates":0,"medianMs":20.663200000000415},
+          {"mode":"direct-neighbor","status":"found","calls":1,"directChecks":0,"expansions":32,"duplicates":0,"medianMs":20.027150000000347}
+        ]
+      },
+      {
+        "depth": 6,
+        "width": 3,
+        "actions": [
+          "iron",
+          "wood",
+          "iron-2",
+          "wood-2",
+          "iron-3",
+          "forge_tool-smith-5-order-0-family-1-adult-1-smith-forge-tools"
+        ],
+        "cost": 6,
+        "withinDeadline": true,
+        "modes": [
+          {"mode":"bfs","status":"found","calls":1,"directChecks":0,"expansions":95,"duplicates":0,"medianMs":63.940050000000156},
+          {"mode":"bfs-visited","status":"found","calls":1,"directChecks":0,"expansions":26,"duplicates":30,"medianMs":31.814049999999952},
+          {"mode":"direct","status":"found","calls":1,"directChecks":0,"expansions":95,"duplicates":0,"medianMs":66.21205000000009},
+          {"mode":"direct-neighbor","status":"found","calls":1,"directChecks":0,"expansions":95,"duplicates":0,"medianMs":66.91855000000032}
+        ]
+      },
+      {
+        "depth": 6,
+        "width": 4,
+        "actions": [
+          "iron",
+          "wood",
+          "iron-2",
+          "wood-2",
+          "iron-3",
+          "forge_tool-smith-5-order-0-family-1-adult-1-smith-forge-tools"
+        ],
+        "cost": 6,
+        "withinDeadline": true,
+        "modes": [
+          {"mode":"bfs","status":"found","calls":1,"directChecks":0,"expansions":166,"duplicates":0,"medianMs":112.67830000000049},
+          {"mode":"bfs-visited","status":"found","calls":1,"directChecks":0,"expansions":31,"duplicates":45,"medianMs":41.30199999999968},
+          {"mode":"direct","status":"found","calls":1,"directChecks":0,"expansions":166,"duplicates":0,"medianMs":112.84820000000036},
+          {"mode":"direct-neighbor","status":"found","calls":1,"directChecks":0,"expansions":166,"duplicates":0,"medianMs":111.71139999999968}
+        ]
+      },
+      {
+        "depth": 6,
+        "width": 5,
+        "actions": [
+          "iron",
+          "wood",
+          "iron-2",
+          "wood-2",
+          "iron-3",
+          "forge_tool-smith-5-order-0-family-1-adult-1-smith-forge-tools"
+        ],
+        "cost": 6,
+        "withinDeadline": true,
+        "modes": [
+          {"mode":"bfs","status":"found","calls":1,"directChecks":0,"expansions":207,"duplicates":0,"medianMs":139.3416499999994},
+          {"mode":"bfs-visited","status":"found","calls":1,"directChecks":0,"expansions":32,"duplicates":49,"medianMs":43.79125000000022},
+          {"mode":"direct","status":"found","calls":1,"directChecks":0,"expansions":207,"duplicates":0,"medianMs":139.0401499999998},
+          {"mode":"direct-neighbor","status":"found","calls":1,"directChecks":0,"expansions":207,"duplicates":0,"medianMs":140.8390499999996}
+        ]
+      }
+    ]
+  }
+}

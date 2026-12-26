@@ -1,59 +1,40 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createScenario } from "../src/scenario.js";
+import { measureStockControl, stockControl } from "../src/experiments/controls.js";
 import { search, type SearchMode } from "../src/search/bfs.js";
-import { actionOptions, createSearchState, goalReached, stateKey, transition, type SearchState } from "../src/search/domain.js";
-import { offerAction, orderAction } from "../src/settlement/actions.js";
-import { applyStock, prepareStock } from "../src/settlement/stock.js";
-import type { SimAction, StockOperation } from "../src/types.js";
-import { applyAction } from "../src/world.js";
+import { goalReached, stateKey, type SearchState } from "../src/search/domain.js";
+import { prepareStock } from "../src/settlement/stock.js";
 
 const limits = { maxDepth: 3, maxExpansions: 8 };
 const modes: SearchMode[] = ["bfs", "bfs-visited", "direct", "direct-neighbor"];
 
-function fixture() {
-  const { world } = createScenario({ seed: "F06", iterations: 18, agentCount: 16, locationCount: 12,
-    settlement: { smithyStock: {}, warehouseStock: { iron: 2, wood: 2 } } }, "settlement");
-  const offer = offerAction(world, "family-1-adult-1", {
-    kind: "forge", executorId: "smith", resource: "tools", quantity: 1, deadlineTick: 8,
-  });
-  assert.ok(applyAction(offer, world).success);
-  const taskId = offer.taskId!;
-  assert.ok(applyAction(orderAction(world, "smith", taskId, "accept"), world).success);
-  return createSearchState(world, {
-    actor: "smith", taskId, goal: { kind: "settlement", operation: { kind: "production", recipe: "forge_tool" } },
-    constraints: { allowedActions: ["work"], preconditions: [], protectedFacts: [], protectedItems: [], deadlineTick: 8 },
-  });
-}
+const { batches, domain: control } = stockControl();
+const fixture = () => stockControl().initial;
 
-// Two pre-authorized batches at the smith's bench. This isolated control uses
-// the stock ledger, not the live supply policy with two different suppliers.
-function batch(resource: "iron" | "wood"): StockOperation {
-  return { kind: "stockOperation", operationId: resource,
-    movements: [{ kind: "transfer", from: "warehouse", to: "smithy", resource, quantity: 1 }] };
-}
-
-const batches = [batch("iron"), batch("wood")];
-const control = {
-  actionOptions(state: SearchState): SimAction[] {
-    const pending = batches.filter((b) => !state.world.settlement!.appliedOperations.includes(b.operationId));
-    if (!pending.length) return actionOptions(state);
-    return pending.map((effect) => ({
-      id: effect.operationId, name: effect.operationId, agentId: state.task.actor, taskId: state.task.taskId,
-      actionType: "work", taskType: "receive", cost: 1, effects: [effect], preconditions: [],
-      targetAgentIds: [], semanticTags: [], expectedLiterals: [], narrativeRisk: 0,
-    }));
-  },
-  transition(state: SearchState, action: SimAction): SearchState | null {
-    const effect = action.effects[0];
-    if (effect?.kind !== "stockOperation") return transition(state, action);
-    if (action.agentId !== state.task.actor || !batches.includes(effect)) return null;
-    const world = structuredClone(state.world);
-    if (!applyStock(world, action.agentId, effect, action.id, action.taskId)) return null;
-    world.tick++;
-    return { ...state, world };
-  },
-};
+test("the stock control separates growing depth from growing branching and replays every plan", () => {
+  const run = (receipts: number, width: number) =>
+    measureStockControl(receipts, width, { maxDepth: 16, maxExpansions: 256, maxAttemptWork: 256 }, modes, 1, 1);
+  for (const n of [2, 3, 4, 5]) {
+    const linear = run(n, 1);
+    assert.equal(linear.depth, n + 1);
+    assert.ok(linear.rows.every((row) => row.expansions === n + 1 && row.cost === n + 1));
+    const full = run(n, n);
+    const [plain, merged] = full.rows;
+    // At depth k there are n!/(n-k)! paths but only C(n,k) distinct subsets.
+    // Only the first full set is expanded: its forge action reaches the goal.
+    let paths = 1, expected = 2;
+    for (let k = 0; k < n - 1; k++) {
+      paths *= n - k;
+      expected += paths;
+    }
+    assert.equal(plain!.expansions, expected);
+    assert.equal(merged!.expansions, 2 ** n);
+    assert.ok(full.rows.every((row) => row.status === "found" && row.withinDeadline && row.calls === 1));
+  }
+  const widths = [1, 2, 3, 4, 5].map((width) => run(5, width).rows[0]!.expansions);
+  assert.ok(widths.every((count, i) => i === 0 || count > widths[i - 1]!));
+  assert.throws(() => stockControl(2, 3), RangeError);
+});
 
 test("one search merges two receipt orders before forging, without losing the one-use IDs", () => {
   const initial = fixture();

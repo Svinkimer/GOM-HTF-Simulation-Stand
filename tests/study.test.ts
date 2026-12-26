@@ -17,6 +17,41 @@ const config = (name: string) => read("experiments/settlement/" + name + ".json"
 const pilot: StudyConfig = config("pilot"), main: StudyConfig = config("main");
 const protocol = config("protocol");
 
+test("F10 uses the frozen matrix, not the repeated pilot or its stock controls", () => {
+  const { main: locked, repeatedPilot } = protocol;
+  assert.equal(protocol.frozenFor, "F10");
+  assert.deepEqual(main.architectures, locked.architectures);
+  assert.equal(main.seeds.length, locked.seedsPerCondition);
+  assert.equal(main.iterations, protocol.horizon);
+  assert.deepEqual(Object.keys(main.conditions), protocol.conditions);
+  const matrix = studyMatrix(main).total;
+  assert.equal(matrix.episodes, locked.episodes);
+  assert.equal(matrix.bfsSources, locked.bfsSources);
+  assert.equal(matrix.searchRows, locked.searchRows);
+  assert.equal(protocol.search.controls.includeInStudy, false);
+  const record = read("experiments/settlement/" + repeatedPilot.results);
+  assert.equal(record.id, repeatedPilot.id);
+  assert.equal(record.environment.sha, repeatedPilot.configRevision);
+  assert.equal(record.environment.dirty, false);
+  assert.equal(record.measured.episodes, studyMatrix(pilot).total.episodes);
+  assert.equal(record.measured.quests, record.architectures.reduce((sum: number, q: { quests: number }) => sum + q.quests, 0));
+  assert.equal(record.measured.checks, record.architectures.reduce((sum: number, q: { candidates: number }) => sum + q.candidates, 0));
+  assert.equal(record.measured.checksByReason.no_available_aid, undefined);
+  assert.deepEqual(record.search.map((r: { mode: string }) => r.mode), protocol.search.modes);
+  for (const row of record.search) {
+    assert.equal(row.attempts, record.measured.activeRequests);
+    assert.equal(row.successes + row.invalidPlans + row.limits + row.changedGoals + row.exhausted, row.attempts);
+    assert.equal(row.invalidPlans, record.measured.invalidByReason.deadline);
+    assert.equal(row.technical, 0);
+  }
+  for (const difference of Object.values(record.differencesFromBfs)) {
+    assert.ok(Object.values(difference as Record<string, number>).every((count) => count === 0));
+  }
+  assert.deepEqual(record.controls.rows.map((r: { depth: number; width: number }) => [r.depth - 1, r.width]),
+    protocol.search.controls.cases);
+  assert.equal(record.controls.allPlansMatch, true);
+});
+
 test("pilot and main use the same conditions, limits and rotation but disjoint seeds", () => {
   const { phase, seeds, warmupSeeds, ...settings } = pilot;
   assert.deepEqual({ ...settings, phase: "main", seeds: main.seeds, warmupSeeds: main.warmupSeeds }, main);

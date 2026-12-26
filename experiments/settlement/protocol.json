@@ -1,4 +1,14 @@
 {
+  "revision": "F09.3",
+  "frozenFor": "F10",
+  "main": {
+    "config": "main.json",
+    "architectures": ["scripted", "goap", "htn", "ghtn", "ma-htn", "gom-htf"],
+    "seedsPerCondition": 10,
+    "episodes": 360,
+    "bfsSources": 60,
+    "searchRows": 240
+  },
   "unit": [
     "condition",
     "seed"
@@ -15,6 +25,11 @@
   "previousPilot": {
     "results": "pilot-results.json",
     "configRevision": "6b34918d7d9910651d41c5eb386b2fdf24d421b1"
+  },
+  "repeatedPilot": {
+    "id": "f09-3-pilot",
+    "results": "pilot-results-f09-3.json",
+    "configRevision": "189b2250a209b42a34458103178f695371c397b3"
   },
   "seedGroups": {
     "development": [
@@ -195,6 +210,21 @@
       "depth_limit",
       "expansion_limit"
     ],
+    "controls": {
+      "model": "preauthorized_stock_receipts_then_forge_tool",
+      "seed": "F06",
+      "caseFields": ["receipts", "maxAvailableActions"],
+      "cases": [
+        [2, 1], [2, 2],
+        [3, 1], [3, 2], [3, 3],
+        [4, 1], [4, 2], [4, 3], [4, 4],
+        [5, 1], [5, 2], [5, 3], [5, 4], [5, 5]
+      ],
+      "deadlineTick": 8,
+      "timed": "search",
+      "aggregation": "median_per_case_and_mode",
+      "includeInStudy": false
+    },
     "primaryPair": [
       "direct-neighbor",
       "bfs"
