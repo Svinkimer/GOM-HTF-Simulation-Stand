@@ -8,6 +8,35 @@ import { advanceWorldTick, applyAction, finishWorldTick, isMeal } from "../world
 type Main = Pick<SimulationResult, "config" | "actionResults" | "world">;
 const increment = (counts: Record<string, number>, key: string) => counts[key] = (counts[key] ?? 0) + 1;
 
+// Only the uninterrupted main run counts here. Closing a blockage through
+// expiry, refusal or a late meal is not the same as completing its task.
+export function settlementOutcomes({ world, obstacles, config }: Pick<SimulationResult, "world" | "obstacles" | "config">) {
+  const tasks = Object.values(world.tasks);
+  const blocked = new Set<string>();
+  const windows = new Map<string, number>();
+  for (const { taskId, decisionTick, deadlineTick } of obstacles!) {
+    blocked.add(taskId);
+    if (decisionTick <= deadlineTick && deadlineTick < config.iterations && !windows.has(taskId)) {
+      windows.set(taskId, deadlineTick);
+    }
+  }
+  let resolvedBlockedTasks = 0, dueObligations = 0, onTimeObligations = 0;
+  for (const task of tasks) {
+    const completion = task.pluginData.completedAtTick;
+    const onTime = (deadline: number) => task.status === "completed" && task.deadlineMissedAtTick === undefined &&
+      typeof completion === "number" && completion <= deadline;
+    const window = windows.get(task.id);
+    if (window !== undefined && onTime(window)) resolvedBlockedTasks++;
+    if (task.deadlineTick === undefined || task.deadlineTick >= config.iterations) continue;
+    const order = world.settlement!.orders[task.id];
+    if (order && !order.history.some((entry) => entry.status === "accepted")) continue;
+    dueObligations++;
+    if (onTime(task.deadlineTick)) onTimeObligations++;
+  }
+  return { tasks: tasks.length, blockedTasks: blocked.size, observedBlockedTasks: windows.size,
+    resolvedBlockedTasks, dueObligations, onTimeObligations };
+}
+
 export function completedByMethod({ world, actionResults }: Main) {
   const counts: Record<string, number> = {};
   for (const task of Object.values(world.tasks)) {

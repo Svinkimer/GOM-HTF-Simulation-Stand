@@ -117,9 +117,44 @@
     ],
     "pairedMetrics": [
       "D",
-      "N"
+      "N",
+      "DWithoutTravel",
+      "novelty",
+      "autonomy",
+      "helpChangedOutcomeRate",
+      "obstacleRate",
+      "blockedTaskRate",
+      "blockedResolutionRate",
+      "onTimeRate",
+      "frequency",
+      "questsPer100Ticks"
     ],
-    "sharedSample": "both_have_quests"
+    "sharedSample": "both_have_quests",
+    "diversity": {
+      "distance": "levenshtein_divided_by_longer_length",
+      "aggregation": "mean_over_all_unordered_quest_pairs",
+      "DWithoutTravel": "remove_only_travel_before_distance"
+    },
+    "novelty": {
+      "order": ["condition_ascending", "seed_ascending", "check_order"],
+      "distance": "minimum_normalized_distance_to_any_previous_quest_of_same_architecture",
+      "firstQuest": "reference_only",
+      "sample": "prefix_of_minimum_quest_count_across_compared_architectures",
+      "sharedSample": "filter_shared_worlds_before_computing_distances_and_prefix",
+      "aggregation": "mean_excluding_first_null_if_fewer_than_two"
+    },
+    "outcomes": {
+      "source": "main_without_player",
+      "autonomy": "independent_success_per_check",
+      "helpChangedOutcomeRate": "help_changed_outcome_per_check",
+      "obstacleRate": "episodes_with_obstacles_per_valid_episode",
+      "blockedTaskRate": "distinct_blocked_tasks_per_task",
+      "blockedResolutionRate": "completed_by_first_fully_observed_obstacle_deadline_per_distinct_task_with_such_a_window",
+      "onTimeRate": "on_time_completions_per_obligation_due_within_horizon",
+      "obligations": "tasks_with_deadline_including_meals_and_accepted_orders_only",
+      "deadline": "inclusive_exclude_recorded_misses",
+      "emptyDenominator": null
+    }
   },
   "search": {
     "source": "bfs",

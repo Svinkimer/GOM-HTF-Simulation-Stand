@@ -160,17 +160,31 @@ export function settlementMetrics(history: readonly WorldEvent[], completionId: 
 
 export interface MeasuredQuest { structure: readonly string[]; involvement: { count: number } }
 
+// The first quest establishes the reference set; a repeated structure scores zero.
+export function meanNovelty(scores: readonly (number | null)[], size = scores.length) {
+  if (size < 2) return null;
+  return scores.slice(1, size).reduce<number>((sum, score) => sum + score!, 0) / (size - 1);
+}
+
 export function episodeMetrics(episodes: readonly { quests: readonly MeasuredQuest[]; ticks: number }[]) {
   const quests = episodes.flatMap((episode) => episode.quests);
+  const withoutTravel = quests.map((q) => q.structure.filter((step) => step !== "travel"));
+  const noveltyByQuest: (number | null)[] = [];
   let distance = 0;
+  let distanceWithoutTravel = 0;
   let pairs = 0;
   let participants = 0;
   for (const [index, quest] of quests.entries()) {
     participants += quest.involvement.count;
+    let nearest = Infinity;
     for (let j = 0; j < index; j++) {
-      distance += normalizedSequenceDistance(quest.structure, quests[j]!.structure);
+      const current = normalizedSequenceDistance(quest.structure, quests[j]!.structure);
+      distance += current;
+      nearest = Math.min(nearest, current);
+      distanceWithoutTravel += normalizedSequenceDistance(withoutTravel[index]!, withoutTravel[j]!);
       pairs++;
     }
+    noveltyByQuest.push(index ? nearest : null);
   }
   const ticks = episodes.reduce((sum, episode) => sum + episode.ticks, 0);
   const withQuest = episodes.filter((episode) => episode.quests.length).length;
@@ -180,6 +194,9 @@ export function episodeMetrics(episodes: readonly { quests: readonly MeasuredQue
     quests: quests.length,
     pairs,
     diversity: pairs ? distance / pairs : null,
+    diversityWithoutTravel: pairs ? distanceWithoutTravel / pairs : null,
+    noveltyByQuest,
+    novelty: meanNovelty(noveltyByQuest),
     averageInvolvement: quests.length ? participants / quests.length : null,
     questFrequency: episodes.length ? withQuest / episodes.length : null,
     questsPer100Ticks: ticks ? quests.length * 100 / ticks : null,
@@ -187,7 +204,7 @@ export function episodeMetrics(episodes: readonly { quests: readonly MeasuredQue
 }
 
 export function computeQuestMetrics(episodes: readonly (Quest | null)[]) {
-  const { ticks, withQuest, questsPer100Ticks, ...metrics } = episodeMetrics(
+  const { ticks, withQuest, questsPer100Ticks, noveltyByQuest, ...metrics } = episodeMetrics(
     episodes.map((quest) => ({ quests: quest ? [quest] : [], ticks: 0 })));
   return metrics;
 }

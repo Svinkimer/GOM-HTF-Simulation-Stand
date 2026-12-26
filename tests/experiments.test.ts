@@ -25,7 +25,7 @@ test("paired batches reproduce the CSV reports from raw measurements without war
   const analyze = (folder: string) => {
     const out = join(dir, folder);
     execFileSync(process.execPath, ["dist/src/analysis/run.js", "--run", dir, "--out", out]);
-    return ["quests", "comparisons", "search"].map((name) => readFileSync(join(out, name + ".csv"), "utf8"));
+    return ["quests", "comparisons", "search", "novelty"].map((name) => readFileSync(join(out, name + ".csv"), "utf8"));
   };
   const tables = analyze("first");
   assert.deepEqual(analyze("second"), tables);
@@ -37,6 +37,8 @@ test("paired batches reproduce the CSV reports from raw measurements without war
   assert.equal(value("D"), 0.25);
   assert.match(tables[1]!, /^all,scripted,D,/m);
   assert.match(tables[2]!, /^all,bfs-visited,0,0,/m);
+  assert.match(tables[3]!, /^all,gom-htf,medicine-shortage,smoke-test,1,1,true,,true$/m);
+  assert.match(tables[3]!, /^all,gom-htf,medicine-storekeeper,smoke-test,1,2,false,0.25,true$/m);
 });
 
 test("settlement measurements retain active snapshots only and reject damaged archives", (t) => {
@@ -54,6 +56,10 @@ test("settlement measurements retain active snapshots only and reject damaged ar
   const archive = readArchive(dir);
   assert.equal(archive.episodes.length, 1);
   assert.equal(archive.episodes[0]!.settlement!.quests.length, 1);
+  assert.deepEqual(archive.episodes[0]!.outcomes, {
+    tasks: 22, blockedTasks: 2, observedBlockedTasks: 2, resolvedBlockedTasks: 1,
+    dueObligations: 20, onTimeObligations: 19,
+  });
   assert.deepEqual(archive.searchModes, ["bfs", "direct-neighbor"]);
   assert.equal(archive.pairs.length, 34 * 16);
   const analyze = (folder: string) => {
@@ -71,6 +77,21 @@ test("settlement measurements retain active snapshots only and reject damaged ar
   assert.equal(column("quests"), 1);
   assert.equal(column("N"), 4);
   assert.equal(column("questsPer100Ticks"), 100 / 34);
+  assert.equal(column("obstacleRate"), 1);
+  assert.equal(column("blockedTaskRate"), 2 / 22);
+  assert.equal(column("blockedResolutionRate"), 1 / 2);
+  assert.equal(column("onTimeRate"), 19 / 20);
+  assert.equal(column("autonomy"), 0);
+  assert.equal(column("helpChangedOutcomeRate"), 1);
+  assert.equal(column("noveltyCount"), 0);
+  assert.equal(row!.split(",")[header!.split(",").indexOf("novelty")], "");
+  const episodePath = join(dir, "smoke", "architectures", "episodes.jsonl");
+  const rawEpisode = readFileSync(episodePath, "utf8");
+  const truncated = JSON.parse(rawEpisode);
+  truncated.main.obstacles.pop();
+  writeFileSync(episodePath, JSON.stringify(truncated) + "\n");
+  assert.throws(() => readArchive(dir), /Несогласованные данные/);
+  writeFileSync(episodePath, rawEpisode);
   const path = join(dir, "smoke", "search", "requests.jsonl");
   const text = readFileSync(path, "utf8");
   const lines = text.trimEnd().split("\n");

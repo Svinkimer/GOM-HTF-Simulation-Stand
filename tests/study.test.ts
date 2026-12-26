@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { completedByMethod, legalFirstActions } from "../src/analysis/decisions.js";
+import { completedByMethod, legalFirstActions, settlementOutcomes } from "../src/analysis/decisions.js";
 import { readStudy } from "../src/analysis/study.js";
 import { questTables, type Episode } from "../src/analysis/tables.js";
 import { searchOrder } from "../src/experiments/search.js";
@@ -42,8 +42,8 @@ test("pilot and main use the same conditions, limits and rotation but disjoint s
   }
 });
 
-function diagnostic(condition: "D" | "E", seed: string) {
-  return runReplay({ ai: "scripted", seed, iterations: pilot.iterations, scenario: "settlement", agents: 16, locations: 12,
+function diagnostic(condition: "A" | "D" | "E", seed: string, ai: "scripted" | "goap" = "scripted") {
+  return runReplay({ ai, seed, iterations: pilot.iterations, scenario: "settlement", agents: 16, locations: 12,
     searchMode: pilot.gomMode, searchLimits: pilot.limits, settlement: { ...pilot.settlement, ...pilot.conditions[condition] } });
 }
 
@@ -64,6 +64,49 @@ test("the same threat in D and E isolates the treasury shortage and tests a four
   assert.equal(defense.trial.completedAtTick, 29);
   assert.equal(defense.reason, "help_changed_outcome");
   assert.equal(defense.quest!.taskId, "defense-8");
+});
+
+test("autonomy counts completed tasks, not cleared intervals, late meals or incomplete windows", () => {
+  const { main, settlement } = diagnostic("E", "f09-diag-audit-1");
+  const outcomes = settlementOutcomes(main);
+  assert.equal(settlement!.totalObstacles, 7);
+  assert.equal(outcomes.blockedTasks, 5);
+  assert.equal(outcomes.observedBlockedTasks, 3);
+  assert.equal(outcomes.resolvedBlockedTasks, 0);
+  assert.equal(outcomes.dueObligations, 29);
+  assert.equal(outcomes.onTimeObligations, 26);
+  const expired = Object.values(main.world.settlement!.orders).find((o) => o.status === "expired")!;
+  assert.deepEqual(expired.history.map((h) => h.status), ["offered", "accepted", "expired"]);
+  const lateMeal = main.world.tasks["meal-family-2-adult-1-25"]!;
+  assert.equal(lateMeal.status, "completed");
+  assert.equal(lateMeal.deadlineMissedAtTick, 29);
+  assert.equal(lateMeal.pluginData.completedAtTick, 33);
+  const row: Episode = { scenario: "E", seed: "f09-diag-audit-1", ai: "scripted", status: "ok",
+    candidate: null, quest: null, main, settlement, outcomes };
+  const report = questTables("E", [row], ["scripted"]);
+  const stats = report.quests[0]!;
+  assert.equal(stats.autonomy, 0);
+  assert.equal(stats.helpChangedOutcomeRate, 1);
+  assert.equal(stats.blockedResolutionRate, 0);
+  assert.equal(stats.onTimeRate, 26 / 29);
+  assert.deepEqual(report.novelty.map((q) => [q.questInEpisode, q.isFirst]), [[1, true], [2, false]]);
+});
+
+test("a refused offer is not an obligation and a goal reached without the player is an independent success", () => {
+  const seed = "f09-diag-audit-1";
+  const { main, settlement } = diagnostic("A", seed, "goap");
+  const refused = Object.values(main.world.settlement!.orders).find((o) => o.status === "refused")!;
+  assert.deepEqual(refused.history.map((h) => h.status), ["offered", "refused"]);
+  const due = Object.values(main.world.tasks).filter((t) => t.deadlineTick !== undefined && t.deadlineTick < main.config.iterations);
+  const outcomes = settlementOutcomes(main);
+  assert.equal(outcomes.dueObligations, due.length - 1);
+  const row: Episode = { scenario: "A", seed, ai: "goap", status: "ok", candidate: null, quest: null, main, settlement, outcomes };
+  const stats = questTables("A", [row], ["goap"]).quests[0]!;
+  assert.equal(stats.independentSuccesses, 1);
+  assert.equal(stats.autonomy, 1);
+  assert.equal(stats.helpChangedOutcomeRate, 0);
+  assert.equal(stats.blockedResolutionRate, 1);
+  assert.equal(stats.onTimeRate, 1);
 });
 
 test("a group with no available aid can still be sampled at a later decision tick", () => {
@@ -131,6 +174,14 @@ test("a short study preserves condition labels and rejects a substituted batch",
   assert.equal(table.comparisons[0]!.pairedWorlds, 2);
   assert.equal(table.comparisons[0]!.sharedEpisodes, 0);
   assert.ok(table.quests.every((q) => q.D === null && q.N === null));
+  assert.ok(table.quests.every((q) => q.autonomy === null && q.helpChangedOutcomeRate === null &&
+    q.onTimeRate === null && q.blockedResolutionRate === null && q.novelty === null));
+  assert.deepEqual(table.novelty, []);
+  assert.deepEqual(table.comparisons.map((r) => r.metric).sort(), protocol.architectures.pairedMetrics.slice().sort());
+  const out = join(dir, "results");
+  execFileSync(process.execPath, ["dist/src/analysis/run.js", "--run", dir, "--out", out]);
+  assert.equal(readFileSync(join(out, "novelty.csv"), "utf8"),
+    "scenario,ai,condition,seed,questInEpisode,position,isFirst,novelty,inCommonSample\n");
   const path = join(dir, "E", "manifest.json");
   const manifest = read(path);
   manifest.config.settlement.treasury = 10;

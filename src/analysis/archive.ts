@@ -6,6 +6,7 @@ import { searchModes as availableModes, type InactiveRequest, type PlanningReque
 import type { SearchMode } from "../search/bfs.js";
 import type { InitialConditions, SimulationResult } from "../types.js";
 import { methodSequence } from "./comparisons.js";
+import { settlementOutcomes } from "./decisions.js";
 import { median, type Attempt, type Episode, type SearchPair } from "./tables.js";
 
 type SearchEpisode = { status: string; requests?: number; repeats?: number };
@@ -158,11 +159,15 @@ export function readArchive(run: string) {
             const report = row.settlement;
             check(report && report.totalObstacles >= report.checks.length && report.checks.length <= 3 &&
               isDeepStrictEqual(report.quests, report.checks.flatMap((c) => c.quest ? [c.quest] : [])), [...key, ai]);
+            check(row.main.world?.settlement && Array.isArray(row.main.obstacles) &&
+              row.main.obstacles.length === report.totalObstacles &&
+              row.main.obstacles.every((o) => row.main!.world.tasks[o.taskId]), [...key, ai]);
           }
         }
         if (row.status === "ok") hasWorld = true;
         episodes.push({ scenario, seed, ai, status: row.status, quest: row.quest, candidate: row.candidate,
           methods: row.settlement && row.main?.actionResults ? methodSequence(row.main) : undefined,
+          outcomes: row.status === "ok" && row.settlement && row.main?.obstacles ? settlementOutcomes(row.main) : undefined,
           settlement: row.settlement, main: row.main && { config: row.main.config } });
       }
       if (series !== "architectures") {

@@ -5,9 +5,9 @@ import { readArchive } from "./archive.js";
 import { readStudy } from "./study.js";
 import { questTables, searchTable } from "./tables.js";
 
-function csv(path: string, rows: Record<string, unknown>[]) {
-  if (!rows.length) return;
-  const columns = Object.keys(rows[0]!);
+function csv(path: string, rows: Record<string, unknown>[], emptyColumns: string[] = []) {
+  const columns = rows.length ? Object.keys(rows[0]!) : emptyColumns;
+  if (!columns.length) return;
   const cell = (value: unknown) => {
     const text = String(value ?? "");
     return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
@@ -27,6 +27,8 @@ function analyze(run: string, out = join(run, "results")) {
       episodes.filter((r) => byScope(scope)(r.scenario)), config.architectures));
     csv(join(out, "quests.csv"), tables.flatMap((t) => t.quests));
     csv(join(out, "comparisons.csv"), tables.flatMap((t) => t.comparisons));
+    csv(join(out, "novelty.csv"), tables.flatMap((t) => t.novelty),
+      ["scenario", "ai", "condition", "seed", "questInEpisode", "position", "isFirst", "novelty", "inCommonSample"]);
   }
   if (series !== "architectures") {
     const search = scopes.flatMap((scope) => searchTable(scope, pairs.filter((p) => byScope(scope)(p.scenario)),

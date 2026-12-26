@@ -19,10 +19,63 @@ test("two quests in one of two 100-tick episodes give 50% coverage and one quest
   ];
   assert.deepEqual(episodeMetrics([{ ticks: 100, quests: [] }, { ticks: 100, quests }]), {
     episodes: 2, ticks: 200, withQuest: 1, quests: 2, pairs: 1, diversity: 1 / 4,
+    diversityWithoutTravel: 1 / 4, novelty: 1 / 4, noveltyByQuest: [null, 1 / 4],
     averageInvolvement: 3, questFrequency: 0.5, questsPer100Ticks: 1,
   });
   assert.equal(episodeMetrics([{ ticks: 100, quests: [] }]).averageInvolvement, null);
   assert.equal(episodeMetrics([{ ticks: 100, quests: quests.slice(0, 1) }]).diversity, null);
+});
+
+test("novelty uses the nearest earlier structure, not the last one or the mean distance", () => {
+  const quests = [["trade", "delivery"], ["travel", "trade", "delivery"], ["trade", "delivery"]]
+    .map((structure) => ({ structure, involvement: { count: 2 } }));
+  const metrics = episodeMetrics([{ ticks: 10, quests: quests.slice(0, 2) }, { ticks: 10, quests: quests.slice(2) }]);
+  assert.deepEqual(metrics.noveltyByQuest, [null, 1 / 3, 0]);
+  assert.equal(metrics.novelty, 1 / 6);
+  assert.equal(metrics.diversity, 2 / 9);
+  assert.equal(metrics.diversityWithoutTravel, 0);
+  assert.deepEqual(quests[1]!.structure, ["travel", "trade", "delivery"]);
+  const empty = episodeMetrics([]);
+  assert.equal(empty.novelty, null);
+  assert.deepEqual(empty.noveltyByQuest, []);
+  const single = episodeMetrics([{ ticks: 10, quests: quests.slice(0, 1) }]);
+  assert.equal(single.novelty, null);
+  assert.equal(single.diversityWithoutTravel, null);
+  assert.deepEqual(single.noveltyByQuest, [null]);
+});
+
+test("novelty uses a fixed order, equal prefixes and an independent history for each architecture", () => {
+  const row = (ai: string, scenario: string, seed: string, structure: string[]): Episode => ({
+    ai, scenario, seed, status: "ok", candidate: {}, quest: { structure, involvement: { count: 1 } },
+  });
+  const architectures = ["gom-htf", "htn", "goap"];
+  const rows = [
+    row("gom-htf", "B", "01", ["care"]), row("gom-htf", "A", "02", ["travel", "trade"]),
+    row("gom-htf", "A", "01", ["trade"]), row("htn", "A", "02", ["trade"]),
+    row("htn", "B", "01", ["trade"]), row("goap", "A", "01", ["delivery"]),
+    { ...row("htn", "A", "00", ["care"]), status: "error" as const },
+  ];
+  const report = questTables("all", rows, architectures);
+  assert.deepEqual(questTables("all", rows.slice().reverse(), architectures), report);
+  assert.deepEqual(report.novelty.map((q) => [q.condition, q.seed, q.isFirst, q.novelty]), [
+    ["A", "01", true, null], ["A", "02", false, 1 / 2], ["B", "01", false, 1],
+    ["A", "02", true, null], ["B", "01", false, 0], ["A", "01", true, null],
+  ]);
+  assert.ok(report.quests.every((q) => q.noveltyQuests === 1 && q.noveltyCount === 0 && q.novelty === null));
+  const pair = report.comparisons.find((r) => r.baseline === "htn" && r.metric === "novelty")!;
+  assert.equal(pair.sampleQuests, 2);
+  assert.equal(pair.gom, 1 / 2);
+  assert.equal(pair.base, 0);
+  assert.equal(pair.sharedSampleQuests, 2);
+  assert.equal(pair.sharedGom, 1);
+  assert.equal(pair.sharedBase, 0);
+  const onlyTwo = questTables("all", rows, ["gom-htf", "htn"]);
+  assert.deepEqual(onlyTwo.quests.map((q) => [q.noveltyQuests, q.noveltyCount, q.novelty]), [[2, 1, 1 / 2], [2, 1, 0]]);
+  assert.deepEqual(onlyTwo.novelty.map((q) => q.inCommonSample), [true, true, false, true, true]);
+  const noQuests = questTables("all", rows, ["gom-htf", "scripted"]);
+  assert.equal(noQuests.quests[0]!.novelty, null);
+  assert.equal(noQuests.quests[0]!.noveltyQuests, 0);
+  assert.equal(noQuests.comparisons.find((r) => r.metric === "novelty")!.gom, null);
 });
 
 test("causal links follow consumed lots and the actual refusal, not names, recipients or nearby actions", () => {
@@ -81,6 +134,7 @@ test("quest diversity retains repeated observations and measures a handover as o
   assert.equal(computeQuestMetrics([direct, guarded]).diversity, 1 / 4);
   assert.deepEqual(computeQuestMetrics([direct, renamed, guarded, null]), {
     episodes: 4, quests: 3, pairs: 3, diversity: 1 / 6, averageInvolvement: 2, questFrequency: 3 / 4,
+    diversityWithoutTravel: 1 / 6, novelty: 1 / 8,
   });
 });
 
