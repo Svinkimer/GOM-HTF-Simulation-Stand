@@ -59,7 +59,7 @@ export function runSimulation(options: SimulationOptions, hooks: SimulationRunHo
 
     if (obstacles) {
       obstacles.observe(world);
-      const decisions = obstacles.decisions(tick, config.iterations);
+      const decisions = obstacles.decisions(world, config.iterations);
       for (const obstacle of decisions) {
         if (settlementIntervention) break;
         const decision = hooks.onSettlementDecision

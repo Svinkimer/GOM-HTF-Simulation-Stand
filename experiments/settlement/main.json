@@ -101,7 +101,10 @@
       ]
     },
     "E": {
-      "treasury": 1
+      "threatTicks": [
+        8
+      ],
+      "treasury": 3
     },
     "F": {
       "harvestInterval": 12,

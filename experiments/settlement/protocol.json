@@ -12,6 +12,10 @@
     "F"
   ],
   "horizon": 40,
+  "previousPilot": {
+    "results": "pilot-results.json",
+    "configRevision": "6b34918d7d9910651d41c5eb386b2fdf24d421b1"
+  },
   "seedGroups": {
     "development": [
       "nir-semester-2",
@@ -87,7 +91,7 @@
       "civic"
     ],
     "decisionOffset": 1,
-    "selection": "first_active_with_complete_window_per_group",
+    "selection": "first_active_with_complete_window_and_available_aid_per_group",
     "maxChecks": 3,
     "replayFrom": 0,
     "decisions": [
@@ -97,6 +101,7 @@
     "exclude": [
       "resolved_before_decision",
       "incomplete_observation",
+      "no_available_aid",
       "not_sampled",
       "no_decision_window"
     ],
@@ -104,7 +109,6 @@
     "negative": [
       "independent_success",
       "both_failed",
-      "no_available_aid",
       "unverified_assistance"
     ],
     "pairedWorld": [

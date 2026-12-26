@@ -27,7 +27,12 @@ test("pilot and main use the same conditions, limits and rotation but disjoint s
   const all = Object.values(groups).flat() as string[];
   assert.equal(new Set(all).size, all.length);
   assert.ok([...seeds, ...main.seeds, ...groups.warmup].every((seed) => !seed.startsWith("f09-diag-")));
+  assert.deepEqual(main.conditions.D, { threatTicks: [8] });
+  assert.equal(main.settlement!.treasury, 10);
+  assert.deepEqual(main.conditions.E, { ...main.conditions.D, treasury: 3 });
   assert.deepEqual(main.conditions.F, { ...main.conditions.B, ...main.conditions.D });
+  assert.ok(protocol.architectures.exclude.includes("no_available_aid"));
+  assert.ok(!protocol.architectures.negative.includes("no_available_aid"));
   assert.deepEqual(main.searchModes, protocol.search.modes);
   assert.deepEqual(main.limits, protocol.search.limits);
   assert.equal(main.searchRepeats, protocol.search.repeats);
@@ -35,6 +40,39 @@ test("pilot and main use the same conditions, limits and rotation but disjoint s
     const first = Array.from({ length: main.searchRepeats }, (_, r) => searchOrder(id, r, main.searchModes)[0]);
     for (const mode of main.searchModes!) assert.equal(first.filter((x) => x === mode).length, 2);
   }
+});
+
+function diagnostic(condition: "D" | "E", seed: string) {
+  return runReplay({ ai: "scripted", seed, iterations: pilot.iterations, scenario: "settlement", agents: 16, locations: 12,
+    searchMode: pilot.gomMode, searchLimits: pilot.limits, settlement: { ...pilot.settlement, ...pilot.conditions[condition] } });
+}
+
+test("the same threat in D and E isolates the treasury shortage and tests a four-coin contribution", () => {
+  const seed = "f09-diag-audit-1";
+  const d = diagnostic("D", seed);
+  const e = diagnostic("E", seed);
+  assert.equal(d.main.initialConditions!.world.settlement!.stocks.warehouse!.weapons, 0);
+  assert.equal(e.main.initialConditions!.world.settlement!.stocks.warehouse!.weapons, 0);
+  assert.ok(!d.main.obstacles!.some((o) => o.condition === "defense_budget"));
+  const defense = e.settlement!.checks.find((c) => c.obstacle.group === "civic")!;
+  assert.equal(defense.obstacle.taskId, "defense-8");
+  assert.equal(defense.obstacle.condition, "defense_budget");
+  assert.equal(defense.obstacle.available, 3);
+  assert.equal(defense.obstacle.quantity, 7);
+  assert.deepEqual(defense.trial.aid, { kind: "stock", resource: "money", quantity: 4, ownerId: "treasury", destination: "townHall" });
+  assert.equal(defense.refusal.completed, false);
+  assert.equal(defense.trial.completedAtTick, 29);
+  assert.equal(defense.reason, "help_changed_outcome");
+  assert.equal(defense.quest!.taskId, "defense-8");
+});
+
+test("a group with no available aid can still be sampled at a later decision tick", () => {
+  const { main, settlement } = diagnostic("D", "f09-diag-audit-8");
+  const labor = main.obstacles!.find((o) => o.group === "household" && o.exclusionReason === "no_available_aid")!;
+  const meal = settlement!.checks.find((c) => c.obstacle.group === "household")!;
+  assert.equal(labor.resource, "labor");
+  assert.equal(meal.obstacle.resource, "food");
+  assert.ok(labor.decisionTick < meal.obstacle.decisionTick);
 });
 
 test("each main seed keeps the same residents, relations, stock and order across A-F", () => {
@@ -82,7 +120,7 @@ test("a short study preserves condition labels and rejects a substituted batch",
   const root = mkdtempSync(join(tmpdir(), "f09-study-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const sample: StudyConfig = { ...pilot, phase: "smoke", iterations: 3, seeds: ["test-study"], warmupSeeds: [],
-    architectures: ["scripted", "gom-htf"], searchRepeats: 1, conditions: { A: {}, E: { treasury: 1 } } };
+    architectures: ["scripted", "gom-htf"], searchRepeats: 1, conditions: { A: {}, E: pilot.conditions.E! } };
   const { dir, errors } = runStudy(sample, "study", root);
   assert.equal(errors, 0);
   const { episodes, pairs } = readStudy(dir);
@@ -118,7 +156,7 @@ test("common worlds use condition and seed, not seed alone, and preserve a missi
 });
 
 test("the stored controls trace a causal delivery and an independent completion", () => {
-  const record = config("pilot-results");
+  const record = read("experiments/settlement/" + protocol.previousPilot.results);
   assert.equal(record.environment.dirty, false);
   assert.equal(record.measured.episodes, studyMatrix(pilot).total.episodes);
   assert.equal(record.measured.quests, record.metrics[0].checksByReason.help_changed_outcome);

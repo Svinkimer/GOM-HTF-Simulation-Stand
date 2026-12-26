@@ -48,7 +48,7 @@ export function legalFirstActions(main: Main) {
     world.tick = tick;
     advanceWorldTick(world, onTick!(world));
     log.observe(world);
-    log.decisions(tick, config.iterations);
+    log.decisions(world, config.iterations);
     for (const actor of initialConditions!.turnOrder!) {
       const options = settlementOptions(world, actor);
       const n = new Set(options.map((o) => o.first.id)).size;

@@ -72,6 +72,7 @@ function settlementReport(options: EpisodeOptions, main: SimulationResult, forks
     if (obstacle.resolvedBeforeDecision) return "resolved_before_decision";
     if (obstacle.decisionTick > obstacle.deadlineTick) return "no_decision_window";
     if (obstacle.deadlineTick >= main.config.iterations) return "incomplete_observation";
+    if (obstacle.exclusionReason) return obstacle.exclusionReason;
     return checks.find((check) => check.obstacle.id === obstacle.id)?.reason ?? "not_sampled";
   };
   const first = obstacles[0];
@@ -82,7 +83,7 @@ function settlementReport(options: EpisodeOptions, main: SimulationResult, forks
     checks, quests: checks.flatMap((check) => check.quest ? [check.quest] : []), firstObstacle, firstChecked,
     totalObstacles: obstacles.length, remainingObstacles: obstacles.length - checks.length,
     resolvedBeforeDecision: count("resolved_before_decision"), incompleteObservations: count("incomplete_observation"),
-    notSampled: count("not_sampled"), noDecisionWindow: count("no_decision_window"),
+    noAvailableAid: count("no_available_aid"), notSampled: count("not_sampled"), noDecisionWindow: count("no_decision_window"),
   };
 }
 

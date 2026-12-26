@@ -72,7 +72,10 @@ test("refusal, insufficient time, empty inventory and an incomplete observation 
   assert.equal(exhausted.checks[0]!.trial.reason, "turn_budget");
   assert.equal(exhausted.checks[0]!.trial.playerCost, 1);
   const empty = runReplay({ ...defense, settlement: { ...defense.settlement, playerStock: {} } }).settlement!;
-  assert.equal(empty.checks[0]!.reason, "no_available_aid");
+  assert.equal(empty.checks.length, 0);
+  assert.equal(empty.firstChecked, null);
+  assert.equal(empty.firstObstacle!.reason, "no_available_aid");
+  assert.equal(empty.noAvailableAid, 1);
   assert.equal(empty.quests.length, 0);
   const short = runReplay({ ...defense, iterations: 28 }).settlement!;
   assert.equal(short.firstObstacle!.reason, "incomplete_observation");
@@ -86,13 +89,22 @@ test("sampling retains other groups and distinguishes a paid but unnecessary del
     settlement: { householdStock: { money: 4 }, householdFood: [0, 0], smithyStock: { iron: 1, wood: 1 },
       treasury: 0, harvestInterval: 12 } });
   const { checks, totalObstacles, remainingObstacles, resolvedBeforeDecision, incompleteObservations,
-    notSampled, noDecisionWindow, firstObstacle } = report!;
-  assert.deepEqual(checks.map((c) => c.obstacle.group), ["production", "household", "civic"]);
-  assert.equal(firstObstacle!.id, checks[0]!.obstacle.id);
-  assert.deepEqual(report!.firstChecked, firstObstacle);
+    noAvailableAid, notSampled, noDecisionWindow, firstObstacle, firstChecked } = report!;
+  assert.deepEqual(checks.map((c) => c.obstacle.group), ["production", "household"]);
+  const [iron, wood] = main.obstacles!;
+  assert.equal(iron!.resource, "iron");
+  assert.equal(iron!.exclusionReason, "no_available_aid");
+  assert.equal(firstObstacle!.id, iron!.id);
+  assert.equal(firstObstacle!.reason, "no_available_aid");
+  assert.equal(wood!.resource, "wood");
+  assert.equal(wood!.decisionTick, iron!.decisionTick);
+  assert.equal(firstChecked!.id, wood!.id);
+  assert.equal(checks[0]!.obstacle.id, wood!.id);
+  assert.equal(checks[0]!.reason, "help_changed_outcome");
   assert.equal(totalObstacles, main.obstacles!.length);
-  assert.equal(remainingObstacles, totalObstacles - 3);
-  assert.equal(remainingObstacles, resolvedBeforeDecision + incompleteObservations + notSampled + noDecisionWindow);
+  assert.equal(remainingObstacles, totalObstacles - checks.length);
+  assert.equal(noAvailableAid, 2);
+  assert.equal(remainingObstacles, resolvedBeforeDecision + incompleteObservations + noAvailableAid + notSampled + noDecisionWindow);
   assert.ok(resolvedBeforeDecision > 0 && notSampled > 0);
   for (const { obstacle, refusal, trial, sharedEventCount } of checks) {
     assert.deepEqual(refusal.events, main.world.events.slice(sharedEventCount).filter((e) => e.tick <= obstacle.deadlineTick));
@@ -150,14 +162,14 @@ test("a threshold crossing, not the closest event, starts an interval; replenish
   change("tax", false);
   log.observe(world);
   world.tick++;
-  assert.deepEqual(log.decisions(world.tick, 40), []);
+  assert.deepEqual(log.decisions(world, 40), []);
   assert.equal(log.history[0]!.resolvedBeforeDecision, true);
   const next = change("second-wage", true);
   log.observe(world);
   world.tick++;
   log.observe(world);
   assert.equal(log.history.length, 2);
-  assert.equal(log.decisions(world.tick, 40)[0]!.eventIds[0], next);
+  assert.equal(log.decisions(world, 40)[0]!.eventIds[0], next);
 });
 
 function forge() {
@@ -176,6 +188,22 @@ function forge() {
   world.tick++;
   return { world, settings, orders };
 }
+
+test("aid is checked at the decision tick, and only the first available obstacle uses the slot", () => {
+  const { world, orders } = forge();
+  const log = new ObstacleLog(structuredClone(world.settlement!.stocks), 8);
+  apply(world, productionAction(world, "smith", "forge_tool", orders[0]));
+  log.observe(world);
+  const [iron, wood] = log.history;
+  assert.deepEqual(log.history.map((o) => o.resource), ["iron", "wood"]);
+  world.tick++;
+  world.settlement!.stocks.player!.iron = 1;
+  log.observe(world);
+  const before = structuredClone(world);
+  assert.deepEqual(log.decisions(world, 40), [iron]);
+  assert.equal(wood!.exclusionReason, "not_sampled");
+  assert.deepEqual(world, before);
+});
 
 test("two valid first choices of the smith block different orders on the very same snapshot", () => {
   const { world, orders } = forge();

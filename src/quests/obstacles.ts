@@ -4,6 +4,7 @@ import { refusalStillApplies } from "../settlement/orders.js";
 import { availableStock } from "../settlement/stock.js";
 import type { AgentId, Resource, SimTask, Stock, TaskId, WorldEvent, WorldState } from "../types.js";
 import { isMeal } from "../world.js";
+import { chooseAid } from "./settlement-player.js";
 
 export type GoalGroup = "household" | "production" | "civic";
 
@@ -32,6 +33,7 @@ export interface SettlementObstacle extends Block {
   clearedAtTick?: number;
   clearedEventId?: string;
   resolvedBeforeDecision?: boolean;
+  exclusionReason?: "no_available_aid" | "not_sampled";
 }
 
 function blockKey(block: Block) {
@@ -81,9 +83,10 @@ export class ObstacleLog {
     }
   }
 
-  // Called after the calendar and before the first turn. Never use a later
-  // obstacle from a group that already received an actionable decision.
-  decisions(tick: number, iterations: number): SettlementObstacle[] {
+  // Only an available intervention consumes the group's slot. Its later
+  // success or failure must not influence the choice.
+  decisions(world: WorldState, iterations: number): SettlementObstacle[] {
+    const { tick } = world;
     const selected: SettlementObstacle[] = [];
     for (const obstacle of this.history) {
       if (obstacle.decisionTick !== tick) continue;
@@ -91,7 +94,15 @@ export class ObstacleLog {
         obstacle.resolvedBeforeDecision = true;
         continue;
       }
-      if (obstacle.deadlineTick < tick || obstacle.deadlineTick >= iterations || this.selected.has(obstacle.group)) continue;
+      if (obstacle.deadlineTick < tick || obstacle.deadlineTick >= iterations) continue;
+      if (this.selected.has(obstacle.group)) {
+        obstacle.exclusionReason = "not_sampled";
+        continue;
+      }
+      if (!chooseAid(world, obstacle)) {
+        obstacle.exclusionReason = "no_available_aid";
+        continue;
+      }
       this.selected.add(obstacle.group);
       selected.push(obstacle);
     }
